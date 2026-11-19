@@ -1,0 +1,183 @@
+# invoice-extractor
+
+Turns supplier PDF invoices (exported text PDFs, not scans) into **one fixed Tower Systems
+CSV format**, so each supplier's Tower import template only has to be set up once.
+
+```
+  Distributors PDF ─► DistributorsProfile ─┐
+  Supplier B PDF   ─► SupplierBProfile   ──┼─► list[TowerRow] ─► tower_csv.py ─► ONE fixed Tower CSV
+  Supplier C PDF   ─► SupplierCProfile   ──┘   (frozen shape)    (only writer)
+```
+
+How one invoice is processed:
+
+```
+PDF ─► pdfplumber layout text ─► DeepSeek copies the line items into JSON (verbatim, no maths)
+    ─► the selected profile maps them to TowerRow objects (Python does all arithmetic, Decimal)
+    ─► validation (totals, anti-hallucination, barcodes, ...) ─► tower_csv.py writes the CSV
+```
+
+Supported invoice types: `distributors` (The Distributors Brisbane tax invoices).
+
+## The output format (frozen)
+
+```
+Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode
+05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.65,3.00,2000000000015
+```
+
+- One header line, comma-delimited, UTF-8 without BOM, CRLF line endings, quotes only when needed.
+- `Invoice Date` is DD/MM/YYYY. `Item Code` is the supplier's stock code (leading zeros kept).
+- `Quantity` is in **retail units** (an outer of 24 = 24). Credits/returns are negative.
+- `Cost Inc GST` is the **unit** cost including GST, 2 dp (rounded half-up).
+- `RRP` is blank when the supplier prints none, so Tower keeps its existing RRP.
+- `Barcode` is text, never reformatted.
+- One file per invoice: `output/<invoice_number>.csv`.
+
+This format is enforced by `invoice_extractor/tower_csv.py` (the only module that writes CSV),
+a golden-file test (`tests/golden/tower_expected.csv`, byte-for-byte), a test that fails if
+`TOWER_COLUMNS` or `TowerRow` change, and a contract test that runs every registered profile
+through the same format checks. **Do not change it.**
+
+## Setup
+
+Python 3.10+ (tested on 3.12, WSL Ubuntu).
+
+```bash
+cd ~/invoice-extractor
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt     # or requirements.txt if you don't need the tests
+cp .env.example .env                    # then put your key in .env
+```
+
+`.env`:
+
+```
+DEEPSEEK_API_KEY=sk-...
+# optional:
+# DEEPSEEK_MODEL=deepseek-flash      (default)  or deepseek-v4-pro for hard layouts
+# DEEPSEEK_MAX_TOKENS=16384          raise if you get a "cut off" error on very long invoices
+```
+
+## Command line
+
+```bash
+python cli.py invoices/ --type distributors                 # every PDF in a folder
+python cli.py "invoices/Dist BrisInv 1234567.pdf" --type distributors
+```
+
+| Option | Meaning |
+|---|---|
+| `--type` | invoice type (required), e.g. `distributors` |
+| `-o, --output` | output folder (default `output/`) |
+| `--text-only` | just print the PDF text; no DeepSeek call (useful when adding a profile) |
+| `--json` | also print the JSON DeepSeek returned |
+| `--force` | write the CSV even if a check FAILs (only after checking the invoice by hand) |
+| `--thinking` | turn on DeepSeek thinking mode (slower, for difficult layouts) |
+| `--max-tokens` | override the output token limit |
+
+For each invoice the CLI prints every check as `PASS` / `WARN` / `FAIL`, the first 10 rows and
+the CSV path. The exit code is non-zero if any invoice was not converted.
+
+### Checks
+
+| Check | Result when it fails | Blocks CSV? |
+|---|---|---|
+| Totals: Σ line totals (+ fees) = printed invoice total, ex and inc GST, within $0.05 | FAIL | yes |
+| Values found in PDF: every item code, barcode and quantity is on its line in the PDF text | FAIL | yes |
+| Required fields: invoice number, date, and description/qty/cost on every row | FAIL | yes |
+| Barcode check digits (EAN-8, UPC-A, EAN-13, GTIN-14) | WARN | no |
+| Duplicate lines (same code + qty + cost on adjacent rows) | WARN | no |
+| Invoice type: the PDF looks like the selected supplier | WARN | no |
+| Supplier notes (e.g. a remark that the outer size differs) | WARN | no |
+| Lines not supplied (zero quantity, left out of the CSV) | WARN | no |
+
+## Web app
+
+```bash
+python -m web.app                       # http://127.0.0.1:5000
+HOST=0.0.0.0 python -m web.app          # reachable from other PCs on the store network
+```
+
+Pick the invoice type, drop one or more PDFs on the page, review each invoice card (header,
+checks, line table) and click **Download Tower CSV**. The button is disabled when a check FAILs.
+Uploaded PDFs are processed in memory and never saved to disk.
+
+> **Warning:** the web app has **no login**. Anyone who can reach the port can use it (and
+> your DeepSeek credit). Only run it on a trusted network, such as the shop LAN, and never
+> expose it to the internet.
+
+## Importing into Tower
+
+1. In Tower Retailer go to **Stock → Invoice Arrivals → Open Invoice**.
+2. Choose the CSV from `output/` (or your Downloads folder if you used the web app).
+3. **First time for each supplier only**, set up the import template:
+   - Date format **DD/MM/YYYY**
+   - **1** header line
+   - **Comma**-delimited
+   - Map the columns in order: Invoice Date, Invoice Number, Item Code, Description, Quantity,
+     Cost Inc GST, RRP, Barcode
+4. Save the template. Every later invoice from every supplier uses the same layout, so the
+   template never needs changing.
+
+## Adding a new invoice type
+
+1. Collect a few real PDFs from the supplier. Run
+   `python cli.py their.pdf --type distributors --text-only` to see the layout text (the type
+   doesn't matter with `--text-only`).
+2. Write your findings in `docs/<supplier>-layout.md` (structure only, no real data).
+3. Create `invoice_extractor/profiles/<supplier>.py` with a subclass of `InvoiceProfile`:
+   - `id`, `display_name`
+   - `prompt_instructions`: what to copy from where, in this supplier's layout
+   - `json_schema`: must include the common keys (`invoice_number`, `invoice_date`,
+     `document_type`, `total_ex_gst`, `total_inc_gst`, and per line `description`, `item_code`,
+     `barcode`, `quantity`, `line_total_ex_gst`, `line_total_inc_gst`, `note`)
+   - `looks_like(text)`: spot this supplier's name/website in the text
+   - `to_tower_rows(raw)`: return `list[TowerRow]`, with all arithmetic in `Decimal`
+   - override `printed_total_ex_gst` / `printed_total_inc_gst` if the totals are printed oddly
+4. Register it: add one line to `PROFILES` in `invoice_extractor/profiles/__init__.py`.
+5. Add `tests/fixtures/fake_<id>_llm.json` (invented data) so the contract test covers it,
+   plus unit tests for the profile's conversions.
+6. Run `pytest` and `ruff check .`. The frozen-format tests must still pass unchanged.
+
+No other file needs to change: the CLI `--type` choices and the web dropdown read the registry.
+
+## Development
+
+```bash
+pytest                 # offline; DeepSeek is mocked
+ruff check .
+black --check .
+python tests/make_fixture.py   # regenerate the fake fixture PDF
+```
+
+Project layout:
+
+```
+invoice_extractor/
+  pdf_text.py         PDF -> layout text per page
+  llm_client.py       DeepSeek request/response (generic)
+  models.py           RawInvoice (LLM JSON), ValidationResult, ConversionResult
+  conversions.py      Decimal/date helpers (GST, unit cost, parsing)
+  tower_csv.py        FROZEN Tower format: TOWER_COLUMNS, TowerRow, write_tower_csv
+  validation.py       one function per check
+  pipeline.py         convert(pdf, profile, reader) -> ConversionResult
+  errors.py           NoTextError, LLMError, ValidationFailed, ...
+  profiles/           base.py, distributors.py, PROFILES registry
+cli.py                command line
+web/                  Flask app + single HTML page
+tests/                pytest suite, fake fixture generator, golden CSV
+docs/                 supplier layout notes
+```
+
+## Privacy
+
+- **Invoice text is sent to DeepSeek** (a third-party API) for extraction. That includes
+  supplier and customer names, addresses and prices. Don't use this app for documents you're
+  not allowed to share with DeepSeek.
+- Real invoices, CSVs, spreadsheets and `.env` are git-ignored (`*.pdf`, `*.csv`, `*.xlsx`,
+  `invoices/*`, `output/*`, `.env`). The only PDF and CSV in the repo are the **fake** test
+  fixture and the golden file, both made of invented data.
+- The web app keeps uploads in memory only. Converted CSVs are held in memory (last 100) so
+  they can be downloaded, and are lost when the app stops.
