@@ -1,0 +1,23 @@
+[project]
+name = "invoice-extractor"
+version = "0.1.0"
+description = "Convert supplier PDF invoices into one fixed Tower Systems import CSV."
+requires-python = ">=3.10"
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "C4", "RET", "PTH"]
+ignore = [
+    "SIM110",  # house style prefers an explicit loop with early return over any()/all()
+    "N818",    # ValidationFailed is the agreed, shop-friendly exception name
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

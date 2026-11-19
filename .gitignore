@@ -1,0 +1,23 @@
+# --- Privacy: real invoices and their outputs never go in git ---
+*.pdf
+*.PDF
+*.csv
+*.xlsx
+invoices/*
+output/*
+!invoices/.gitkeep
+!output/.gitkeep
+
+# The only allowed exceptions: the FAKE fixture invoice and the golden CSV.
+!tests/fixtures/fake_distributors_invoice.pdf
+!tests/golden/*.csv
+
+# --- Secrets ---
+.env
+
+# --- Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
