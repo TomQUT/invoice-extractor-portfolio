@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoice to Tower CSV</title>
+  <style>
+    :root {
+      --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #5d6677; --border: #d9dde5;
+      --accent: #2457c5; --pass: #1f7a3e; --warn: #9a6400; --fail: #b3261e;
+      --pass-bg: #e6f4ea; --warn-bg: #fff4dc; --fail-bg: #fdeaea;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+           background: var(--bg); color: var(--text); }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    .lead { color: var(--muted); margin: 0 0 20px; }
+    .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    select, button { font: inherit; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);
+                     background: var(--card); color: var(--text); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    #drop { border: 2px dashed var(--border); border-radius: 10px; background: var(--card);
+            padding: 36px 16px; text-align: center; color: var(--muted); cursor: pointer; }
+    #drop.over { border-color: var(--accent); color: var(--accent); }
+    #status { margin: 12px 0; color: var(--muted); min-height: 1.4em; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+            padding: 16px; margin-top: 16px; }
+    .card h2 { font-size: 17px; margin: 0 0 8px; word-break: break-all; }
+    .meta { display: flex; gap: 20px; flex-wrap: wrap; color: var(--muted); margin-bottom: 12px; }
+    .meta b { color: var(--text); }
+    .error { color: var(--fail); background: var(--fail-bg); padding: 10px 12px; border-radius: 6px; }
+    .checks { list-style: none; padding: 0; margin: 0 0 12px; }
+    .checks li { padding: 4px 0; }
+    .badge { display: inline-block; min-width: 46px; text-align: center; font-weight: 600; font-size: 12px;
+             padding: 2px 6px; border-radius: 4px; margin-right: 8px; }
+    .PASS { color: var(--pass); background: var(--pass-bg); }
+    .WARN { color: var(--warn); background: var(--warn-bg); }
+    .FAIL { color: var(--fail); background: var(--fail-bg); }
+    .checks ul { margin: 2px 0 4px 62px; padding-left: 16px; color: var(--muted); font-size: 13px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: var(--bg); position: sticky; top: 0; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .blocked-note { color: var(--fail); font-size: 13px; margin-left: 8px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Supplier invoice → Tower CSV</h1>
+  <p class="lead">Pick the supplier, drop the PDF invoices, check the results, download the CSV for
+    Tower's Invoice Arrivals import.</p>
+
+  <div class="controls">
+    <label for="invoice-type">Invoice type</label>
+    <select id="invoice-type" name="invoice_type">
+      {% for profile in profiles %}
+      <option value="{{ profile.id }}">{{ profile.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div id="drop" tabindex="0">Drop PDF invoices here, or click to choose files</div>
+  <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+  <div id="status" role="status"></div>
+  <div id="results"></div>
+</main>
+
+<script>
+  const NUMERIC_COLUMNS = new Set(["Quantity", "Cost Inc GST", "RRP"]);
+  const drop = document.getElementById("drop");
+  const fileInput = document.getElementById("file-input");
+  const statusLine = document.getElementById("status");
+  const results = document.getElementById("results");
+  const typeSelect = document.getElementById("invoice-type");
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined && text !== null) { node.textContent = text; }
+    return node;
+  }
+
+  function renderChecks(checks) {
+    const list = element("ul", "checks");
+    for (const check of checks) {
+      const item = element("li");
+      item.appendChild(element("span", "badge " + check.status, check.status));
+      item.appendChild(element("strong", null, check.name + ": "));
+      item.appendChild(document.createTextNode(check.message));
+      if (check.details.length > 0) {
+        const detailList = element("ul");
+        for (const detail of check.details) {
+          detailList.appendChild(element("li", null, detail));
+        }
+        item.appendChild(detailList);
+      }
+      list.appendChild(item);
+    }
+    return list;
+  }
+
+  function renderTable(columns, rows) {
+    const wrap = element("div", "table-wrap");
+    const table = element("table");
+    const headRow = element("tr");
+    for (const column of columns) { headRow.appendChild(element("th", null, column)); }
+    table.appendChild(element("thead")).appendChild(headRow);
+    const body = element("tbody");
+    for (const row of rows) {
+      const tableRow = element("tr");
+      row.forEach(function (value, index) {
+        const isNumber = NUMERIC_COLUMNS.has(columns[index]);
+        tableRow.appendChild(element("td", isNumber ? "num" : null, value));
+      });
+      body.appendChild(tableRow);
+    }
+    table.appendChild(body);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function renderDownload(invoice) {
+    const holder = element("div");
+    const button = element("button", "primary", "Download Tower CSV");
+    button.disabled = invoice.blocked;
+    if (!invoice.blocked) {
+      button.addEventListener("click", function () { window.location.href = invoice.download_url; });
+    }
+    holder.appendChild(button);
+    if (invoice.blocked) {
+      holder.appendChild(element("span", "blocked-note",
+        "Disabled: a check FAILED. Fix the problem before importing."));
+    }
+    return holder;
+  }
+
+  function renderCard(invoice) {
+    const card = element("section", "card");
+    card.appendChild(element("h2", null, invoice.source_name));
+    if (!invoice.ok) {
+      card.appendChild(element("div", "error", invoice.error));
+      return card;
+    }
+    const meta = element("div", "meta");
+    const fields = [["Invoice", invoice.invoice_number], ["Date", invoice.invoice_date],
+                    ["Document", invoice.document_type], ["Rows", String(invoice.rows.length)]];
+    for (const [label, value] of fields) {
+      const span = element("span", null, label + ": ");
+      span.appendChild(element("b", null, value || "-"));
+      meta.appendChild(span);
+    }
+    card.appendChild(meta);
+    card.appendChild(renderChecks(invoice.checks));
+    if (invoice.rows.length > 0) { card.appendChild(renderTable(invoice.columns, invoice.rows)); }
+    card.appendChild(renderDownload(invoice));
+    return card;
+  }
+
+  async function upload(files) {
+    const pdfs = Array.from(files);
+    if (pdfs.length === 0) { return; }
+    const form = new FormData();
+    form.append("invoice_type", typeSelect.value);
+    for (const file of pdfs) { form.append("files", file); }
+    statusLine.textContent = "Reading " + pdfs.length + " invoice(s)… this can take a minute.";
+    drop.style.pointerEvents = "none";
+    try {
+      const response = await fetch("/convert", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) {
+        statusLine.textContent = "Error: " + data.error;
+        return;
+      }
+      for (const invoice of data.invoices) { results.prepend(renderCard(invoice)); }
+      statusLine.textContent = "Done.";
+    } catch (error) {
+      statusLine.textContent = "Something went wrong: " + error;
+    } finally {
+      drop.style.pointerEvents = "";
+      fileInput.value = "";
+    }
+  }
+
+  drop.addEventListener("click", function () { fileInput.click(); });
+  drop.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" || event.key === " ") { fileInput.click(); }
+  });
+  drop.addEventListener("dragover", function (event) { event.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", function () { drop.classList.remove("over"); });
+  drop.addEventListener("drop", function (event) {
+    event.preventDefault();
+    drop.classList.remove("over");
+    upload(event.dataTransfer.files);
+  });
+  fileInput.addEventListener("change", function () { upload(fileInput.files); });
+</script>
+</body>
+</html>
