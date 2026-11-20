@@ -26,7 +26,14 @@ from invoice_extractor.tower_csv import (
     format_quantity,
     tower_csv_bytes,
 )
-from tests.conftest import FAKE_PDF, GOLDEN_CSV, FakeReader, llm_fixture_path, load_llm_fixture
+from tests.conftest import (
+    FAKE_PDF,
+    FIXTURES_DIR,
+    GOLDEN_CSV,
+    FakeReader,
+    llm_fixture_path,
+    load_llm_fixture,
+)
 
 EXPECTED_COLUMNS = (
     "Invoice Date",
@@ -153,14 +160,18 @@ def assert_tower_format(content: bytes) -> None:
 
 @pytest.mark.parametrize("profile_id", sorted(PROFILES))
 def test_every_profile_ships_a_fixture(profile_id: str) -> None:
-    assert llm_fixture_path(
-        profile_id
-    ).exists(), (
-        f"Add tests/fixtures/fake_{profile_id}_llm.json (invented data) for the contract test."
+    profile = PROFILES[profile_id]
+    fixture = (
+        FIXTURES_DIR / f"fake_{profile_id}_text.txt"
+        if profile.local_reader is not None
+        else llm_fixture_path(profile_id)
     )
+    assert fixture.exists(), f"Add {fixture.name} with invented data for the contract test."
 
 
-@pytest.mark.parametrize("profile_id", sorted(PROFILES))
+@pytest.mark.parametrize(
+    "profile_id", sorted(key for key, profile in PROFILES.items() if profile.local_reader is None)
+)
 def test_every_profile_schema_has_the_common_keys(profile_id: str) -> None:
     schema = PROFILES[profile_id].json_schema
     for key in COMMON_HEADER_KEYS:
@@ -172,7 +183,12 @@ def test_every_profile_schema_has_the_common_keys(profile_id: str) -> None:
 @pytest.mark.parametrize("profile_id", sorted(PROFILES))
 def test_every_profile_output_passes_the_format_checks(profile_id: str) -> None:
     profile = PROFILES[profile_id]
-    rows = profile.to_tower_rows(RawInvoice.from_dict(load_llm_fixture(profile_id)))
+    if profile.local_reader is None:
+        raw = RawInvoice.from_dict(load_llm_fixture(profile_id))
+    else:
+        text = (FIXTURES_DIR / f"fake_{profile_id}_text.txt").read_text(encoding="utf-8")
+        raw = profile.local_reader.extract(text, profile)
+    rows = profile.to_tower_rows(raw)
     for row in rows:
         assert isinstance(row, TowerRow), "profiles must return TowerRow objects only"
     assert_tower_format(tower_csv_bytes(rows))

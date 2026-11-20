@@ -1,0 +1,22 @@
+===== PAGE 1 =====
+Coca-Cola Europacific Partners Australia Pty Ltd                      TAX INVOICE
+         CUSTOMER9999999999 INVOICE 9900000400
+         Date 08/04/2026 Customer Order No
+  Quantity     Description               Material No. Tax Rate CDS Rate per Price Incl CDS Extended Price Incl
+                                                           Case     excl GST CDS excl GST
+     2 600 PET X24 FAKE COLA              001201    10%    2.40    36.42#    72.84
+     1 375 CAN IB24 FAKE WATER            001202     0%    2.40    24.00     24.00
+Promotional Price is indicated by a # next to the unit price.
+===== PAGE 2 =====
+  Quantity     Description               Material No. Tax Rate CDS Rate per Price Incl CDS Extended Price Incl
+                                                           Case     excl GST CDS excl GST
+       375 CAN 2X10 FAKE GINGER
+     1                                    001203    10%    2.00    39.95     39.95
+       ZERO SUGAR
+     0 500 PET X12 FAKE CITRUS            001204    10%    1.20    22.12      0.00
+Product Total before WET, GST and CDS $ 127.00 TAXABLE ITEM TOTAL $ 112.79
+CURRENCY: AUD                 TOTAL GST $ 11.28
+SALES TERMS:CREDIT            NON-TAXABLE ITEM TOTAL $ 24.00
+                              TOTAL AMOUNT $ 148.07
+===== PAGE 3 =====
+Sample terms and conditions.

@@ -152,7 +152,8 @@ def create_app(reader_factory: ReaderFactory | None = None) -> Flask:
                 )
                 continue
             try:
-                result = convert(content, profile, make_reader(), source_name=filename)
+                reader = profile.local_reader or make_reader()
+                result = convert(content, profile, reader, source_name=filename)
             except InvoiceExtractorError as error:
                 cards.append(error_card(filename, str(error)))
                 continue

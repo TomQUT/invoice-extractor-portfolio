@@ -1,19 +1,22 @@
 """The contract every supplier profile follows.
 
-A profile knows one supplier's invoice layout. It tells the LLM what to copy (instructions +
-JSON schema) and turns the copied strings into ``TowerRow`` objects. It never writes CSV and
-never decides column names, order or formatting. That is ``tower_csv.py``'s job.
+A profile knows one supplier's invoice layout. It defines what to extract from the PDF text and
+turns the extracted data into ``TowerRow`` objects. It never writes CSV or decides the column
+names, order or formatting. That is ``tower_csv.py``'s job.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from invoice_extractor.conversions import parse_optional_decimal
 from invoice_extractor.models import RawInvoice
 from invoice_extractor.tower_csv import TowerRow
+
+if TYPE_CHECKING:
+    from invoice_extractor.llm_client import InvoiceReader
 
 
 class InvoiceProfile(ABC):
@@ -28,6 +31,8 @@ class InvoiceProfile(ABC):
     #: Example JSON structure shown to the LLM. Must include every key in
     #: models.COMMON_HEADER_KEYS / COMMON_LINE_KEYS / COMMON_CHARGE_KEYS.
     json_schema: dict[str, Any] = {}
+    #: A reader for layouts that can be extracted directly from PDF text.
+    local_reader: InvoiceReader | None = None
 
     @abstractmethod
     def looks_like(self, text: str) -> bool:

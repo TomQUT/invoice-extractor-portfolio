@@ -8,10 +8,14 @@ from __future__ import annotations
 
 from invoice_extractor.errors import UnknownInvoiceTypeError
 from invoice_extractor.profiles.base import InvoiceProfile
+from invoice_extractor.profiles.campbells import CampbellsProfile
+from invoice_extractor.profiles.coke import CokeProfile
 from invoice_extractor.profiles.distributors import DistributorsProfile
 
 PROFILES: dict[str, InvoiceProfile] = {
     DistributorsProfile.id: DistributorsProfile(),
+    CokeProfile.id: CokeProfile(),
+    CampbellsProfile.id: CampbellsProfile(),
 }
 
 

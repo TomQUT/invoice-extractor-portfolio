@@ -51,7 +51,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--text-only", action="store_true", help="only print the PDF text (no DeepSeek call)"
     )
     parser.add_argument(
-        "--json", action="store_true", help="also print the JSON copied by DeepSeek"
+        "--json", action="store_true", help="also print the extracted invoice as JSON"
     )
     parser.add_argument("--force", action="store_true", help="write the CSV even if a check FAILs")
     parser.add_argument(
@@ -153,8 +153,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         profile = get_profile(arguments.invoice_type)
-        reader: InvoiceReader | None = None
-        if not arguments.text_only:
+        reader = profile.local_reader
+        if not arguments.text_only and reader is None:
             settings = LLMSettings.from_environment(arguments.thinking, arguments.max_tokens)
             reader = DeepSeekClient(settings)
     except InvoiceExtractorError as error:

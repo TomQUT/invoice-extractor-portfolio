@@ -22,7 +22,7 @@ GTIN_LENGTHS: tuple[int, ...] = (8, 12, 13, 14)  # EAN-8, UPC-A, EAN-13, GTIN-14
 GTIN_MODULUS = 10
 GTIN_ODD_POSITION_WEIGHT = 3  # weight for every second digit counting left from the check digit
 # Punctuation that can stick to a value in PDF text, e.g. "(2000000000015)" or "$5.280".
-TOKEN_PUNCTUATION = "()[]$,;:*"
+TOKEN_PUNCTUATION = "()[]$,;:*#"
 
 CHECK_TOTALS = "Totals match invoice"
 CHECK_VALUES_IN_TEXT = "Values found in PDF"

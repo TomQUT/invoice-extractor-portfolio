@@ -1,0 +1,15 @@
+===== PAGE 1 =====
+                      CAMPBELLS SAMPLE BRANCH
+       SHIP & BILL TO:              8/04/2026 TX:0000 USA
+       ITM NO. ITEM DESCRIPTION PACK LS INCL.GST EXCL.GST RATE GST AMT UOS ORD QTY SUP QTY EXTEN.PR WET REC.RET MK RSN CODE
+       ------- ------------------------------ ---- -- -------- -------- ----- -------- --- ------- ------- ---------- --- ------- -- --------
+     1 009001 FAKE CHIPS 50GM 12 24.90 22.64 10.00 2.26 CS 2 1 S 24.90 3.99 SHORT
+     2 009002 FAKE SPRAY 250ML 6 5.50 5.00 10.00 1.00 EA 2 2 11.00 8.95
+     3 009003 FAKE SPARKLING 300ML 8 0.00 0.00 10.00 0.00 CS 1 0 O.O.S 0.00 O.O.S
+     4 009004 FUEL LEVY 1 1.10 1.00 10.00 0.10 EA 1 1 * 1.10 0.00 ADDED
+       TAX INVOICE No. 90001             TOTAL 37.00
+       GST INCLUDED ABOVE                3.36
+===== PAGE 2 =====
+       ITM NO. ITEM DESCRIPTION PACK LS INCL.GST EXCL.GST RATE GST AMT UOS ORD QTY SUP QTY EXTEN.PR WET REC.RET MK RSN CODE
+       ------- ------------------------------ ---- -- -------- -------- ----- -------- --- ------- ------- ---------- --- ------- -- --------
+       Sample trading terms.

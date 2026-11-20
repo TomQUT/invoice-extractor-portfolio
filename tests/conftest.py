@@ -18,7 +18,7 @@ FAKE_PDF = FIXTURES_DIR / "fake_distributors_invoice.pdf"
 
 
 def llm_fixture_path(profile_id: str) -> Path:
-    """Every registered profile must ship a fake LLM answer named fake_<id>_llm.json."""
+    """Path to an invented LLM answer for a profile that uses DeepSeek."""
     return FIXTURES_DIR / f"fake_{profile_id}_llm.json"
 
 

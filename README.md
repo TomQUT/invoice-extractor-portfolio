@@ -5,19 +5,25 @@ CSV format**, so each supplier's Tower import template only has to be set up onc
 
 ```
   Distributors PDF ─► DistributorsProfile ─┐
-  Supplier B PDF   ─► SupplierBProfile   ──┼─► list[TowerRow] ─► tower_csv.py ─► ONE fixed Tower CSV
-  Supplier C PDF   ─► SupplierCProfile   ──┘   (frozen shape)    (only writer)
+  Coca-Cola PDF    ─► CokeProfile         ─┼─► list[TowerRow] ─► tower_csv.py ─► ONE fixed Tower CSV
+  Campbell's PDF   ─► CampbellsProfile    ─┘
 ```
 
 How one invoice is processed:
 
 ```
-PDF ─► pdfplumber layout text ─► DeepSeek copies the line items into JSON (verbatim, no maths)
+PDF ─► pdfplumber layout text ─► the supplier's reader extracts invoice data
     ─► the selected profile maps them to TowerRow objects (Python does all arithmetic, Decimal)
     ─► validation (totals, anti-hallucination, barcodes, ...) ─► tower_csv.py writes the CSV
 ```
 
-Supported invoice types: `distributors` (The Distributors Brisbane tax invoices).
+- `distributors` reads The Distributors Brisbane tax invoices using DeepSeek.
+- `coke` reads Coca-Cola Europacific Partners Australia tax invoices locally, without an API key.
+  It converts cases to retail units, uses Material No. as Item Code, and leaves RRP and Barcode
+  blank because the invoices omit them.
+- `campbells` reads Campbell's tax invoices locally, without an API key. It uses the supplied
+  quantity and the printed case pack size, keeps the recommended retail price when printed,
+  and includes payment fees and fuel levies in the totals check.
 
 ## The output format (frozen)
 
@@ -76,7 +82,7 @@ python cli.py "invoices/Dist BrisInv 1234567.pdf" --type distributors
 | `--type` | invoice type (required), e.g. `distributors` |
 | `-o, --output` | output folder (default `output/`) |
 | `--text-only` | just print the PDF text; no DeepSeek call (useful when adding a profile) |
-| `--json` | also print the JSON DeepSeek returned |
+| `--json` | also print the extracted invoice as JSON |
 | `--force` | write the CSV even if a check FAILs (only after checking the invoice by hand) |
 | `--thinking` | turn on DeepSeek thinking mode (slower, for difficult layouts) |
 | `--max-tokens` | override the output token limit |
@@ -134,8 +140,9 @@ Uploaded PDFs are processed in memory and never saved to disk.
 2. Write your findings in `docs/<supplier>-layout.md` (structure only, no real data).
 3. Create `invoice_extractor/profiles/<supplier>.py` with a subclass of `InvoiceProfile`:
    - `id`, `display_name`
-   - `prompt_instructions`: what to copy from where, in this supplier's layout
-   - `json_schema`: must include the common keys (`invoice_number`, `invoice_date`,
+   - `local_reader`: supply a reader when the layout can be parsed directly from the PDF text
+   - For DeepSeek, use `prompt_instructions` to describe what to copy and include the common keys
+     in `json_schema` (`invoice_number`, `invoice_date`,
      `document_type`, `total_ex_gst`, `total_inc_gst`, and per line `description`, `item_code`,
      `barcode`, `quantity`, `unit_price_ex_gst`, `line_total_ex_gst`, `line_total_inc_gst`,
      `note`)
@@ -143,8 +150,8 @@ Uploaded PDFs are processed in memory and never saved to disk.
    - `to_tower_rows(raw)`: return `list[TowerRow]`, with all arithmetic in `Decimal`
    - override `printed_total_ex_gst` / `printed_total_inc_gst` if the totals are printed oddly
 4. Register it: add one line to `PROFILES` in `invoice_extractor/profiles/__init__.py`.
-5. Add `tests/fixtures/fake_<id>_llm.json` (invented data) so the contract test covers it,
-   plus unit tests for the profile's conversions.
+5. Add an invented `tests/fixtures/fake_<id>_llm.json` for DeepSeek or
+   `tests/fixtures/fake_<id>_text.txt` for a local reader so the contract test covers it.
 6. Run `pytest` and `ruff check .`. The frozen-format tests must still pass unchanged.
 
 No other file needs to change: the CLI `--type` choices and the web dropdown read the registry.
@@ -170,7 +177,7 @@ invoice_extractor/
   validation.py       one function per check
   pipeline.py         convert(pdf, profile, reader) -> ConversionResult
   errors.py           NoTextError, LLMError, ValidationFailed, ...
-  profiles/           base.py, distributors.py, PROFILES registry
+  profiles/           supplier profiles and the PROFILES registry
 cli.py                command line
 web/                  Flask app + single HTML page
 tests/                pytest suite, fake fixture generator, golden CSV
@@ -179,9 +186,9 @@ docs/                 supplier layout notes
 
 ## Privacy
 
-- **Invoice text is sent to DeepSeek** (a third-party API) for extraction. That includes
-  supplier and customer names, addresses and prices. Don't use this app for documents you're
-  not allowed to share with DeepSeek.
+- The Distributors Brisbane profile sends invoice text to DeepSeek for extraction. That includes
+  supplier and customer names, addresses and prices. Coca-Cola and Campbell's invoices are
+  processed locally.
 - Real invoices, CSVs, spreadsheets and `.env` are git-ignored (`*.pdf`, `*.csv`, `*.xlsx`,
   `invoices/*`, `output/*`, `.env`). The only PDF and CSV in the repo are the **fake** test
   fixture and the golden file, both made of invented data.

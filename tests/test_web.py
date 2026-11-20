@@ -6,8 +6,9 @@ import io
 from typing import Any
 
 import pytest
+from reportlab.pdfgen import canvas
 
-from tests.conftest import GOLDEN_CSV, FakeReader
+from tests.conftest import FIXTURES_DIR, GOLDEN_CSV, FakeReader
 from web.app import create_app
 
 
@@ -85,3 +86,66 @@ def test_no_files_is_rejected(client) -> None:
 
 def test_unknown_download_token_is_404(client) -> None:
     assert client.get("/download/does-not-exist").status_code == 404
+
+
+def pdf_from_layout_fixture(profile_id: str) -> bytes:
+    invoice = (FIXTURES_DIR / f"fake_{profile_id}_text.txt").read_text(encoding="utf-8")
+    pdf = io.BytesIO()
+    document = canvas.Canvas(pdf, pagesize=(1000, 500))
+    for page in invoice.split("===== PAGE ")[1:]:
+        text = document.beginText(36, 460)
+        text.setFont("Courier", 10, leading=16)
+        for line in page.splitlines()[1:]:
+            text.textLine(line)
+        document.drawText(text)
+        document.showPage()
+    document.save()
+    return pdf.getvalue()
+
+
+def unexpected_api_call() -> None:
+    raise AssertionError("Local invoice readers do not use DeepSeek")
+
+
+def test_coke_web_upload_uses_local_reader() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    page = client.get("/").get_data(as_text=True)
+    assert '<option value="coke">Coca-Cola Europacific Partners</option>' in page
+
+    response = upload(client, [(pdf_from_layout_fixture("coke"), "coke.pdf")], invoice_type="coke")
+    assert response.status_code == 200
+    card = response.get_json()["invoices"][0]
+    assert card["ok"], card["error"]
+    assert not card["blocked"], card["checks"]
+    assert [row[2:] for row in card["rows"]] == [
+        ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", ""],
+        ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", ""],
+        ["001203", "375 CAN 2X10 FAKE GINGER ZERO SUGAR", "20", "2.1973", "", ""],
+    ]
+    download = client.get(card["download_url"])
+    assert download.status_code == 200
+    assert 'filename="9900000400.csv"' in download.headers["Content-Disposition"]
+    assert b"08/04/2026,9900000400,001203,375 CAN 2X10 FAKE GINGER ZERO SUGAR,20,2.1973,,\r\n" in (
+        download.data
+    )
+
+
+def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    page = client.get("/").get_data(as_text=True)
+    assert '<option value="campbells">Campbell&#39;s</option>' in page
+
+    pdf = pdf_from_layout_fixture("campbells")
+    response = upload(client, [(pdf, "campbells.pdf")], invoice_type="campbells")
+    assert response.status_code == 200
+    card = response.get_json()["invoices"][0]
+    assert card["ok"], card["error"]
+    assert not card["blocked"], card["checks"]
+    assert card["rows"] == [
+        ["08/04/2026", "90001", "009001", "FAKE CHIPS 50GM", "12", "2.0750", "3.99", ""],
+        ["08/04/2026", "90001", "009002", "FAKE SPRAY 250ML", "2", "5.5000", "8.95", ""],
+    ]
+    download = client.get(card["download_url"])
+    assert download.status_code == 200
+    assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
+    assert b",009002,FAKE SPRAY 250ML,2,5.5000,8.95,\r\n" in download.data
