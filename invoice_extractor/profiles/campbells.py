@@ -112,6 +112,8 @@ class CampbellsProfile(InvoiceProfile):
     id = "campbells"
     display_name = "Campbell's"
     local_reader = CampbellsReader()
+    # Campbells invoices print only ITM NO., so barcodes come from lookups/campbells_barcodes.csv.
+    requires_barcodes = True
 
     def looks_like(self, text: str) -> bool:
         normalized = text.upper()

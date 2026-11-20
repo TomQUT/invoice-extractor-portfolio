@@ -107,8 +107,10 @@ the CSV path. The exit code is non-zero if any invoice was not converted.
 
 ## Barcode lookups (suppliers that print no barcodes)
 
-Coca-Cola invoices print only Coke's own **Material No.**, but Tower arrives Coca-Cola by
-**barcode**. The app fills the Barcode column from `lookups/coke_barcodes.csv`:
+Coca-Cola and Campbells invoices print only the supplier's own code (Coke's **Material No.**,
+Campbells' **ITM NO.**), but Tower arrives them by **barcode**. The app fills the Barcode column
+from `lookups/coke_barcodes.csv` and `lookups/campbells_barcodes.csv`. The optional
+`Split Into` column turns a carton or cube into the single packs or cans Tower stocks:
 
 ```
 Supplier Code,Barcode,Description,Tower Item,Note

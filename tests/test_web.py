@@ -165,7 +165,38 @@ def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
     assert expected_line in download.data
 
 
-def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
+FAKE_CAMPBELLS_LOOKUP = (
+    "Supplier Code,Barcode,Split Into,Description\r\n"
+    "009001,2000000000015,,FAKE CHIPS 50GM\r\n"
+    "009002,2000000000022,,FAKE SPRAY 250ML\r\n"
+)
+
+
+def test_campbells_upload_without_barcodes_is_blocked() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    response = upload(
+        client, [(pdf_from_layout_fixture("campbells"), "campbells.pdf")], invoice_type="campbells"
+    )
+    card = response.get_json()["invoices"][0]
+    assert card["blocked"] is True
+
+
+def test_campbells_split_into_turns_a_case_into_units(isolated_lookup_dir) -> None:
+    lookup = FAKE_CAMPBELLS_LOOKUP.replace(",,FAKE SPRAY", ",3,FAKE SPRAY")
+    (isolated_lookup_dir / "campbells_barcodes.csv").write_text(lookup, encoding="utf-8")
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    response = upload(
+        client, [(pdf_from_layout_fixture("campbells"), "campbells.pdf")], invoice_type="campbells"
+    )
+    card = response.get_json()["invoices"][0]
+    # FAKE SPRAY: 2 each at $5.50 -> 6 units at $1.8333, RRP 8.95 / 3
+    assert card["rows"][1][3:] == ["FAKE SPRAY 250ML", "6", "1.8333", "2.98", "2000000000022"]
+
+
+def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lookup_dir) -> None:
+    (isolated_lookup_dir / "campbells_barcodes.csv").write_text(
+        FAKE_CAMPBELLS_LOOKUP, encoding="utf-8"
+    )
     client = create_app(reader_factory=unexpected_api_call).test_client()
 
     pdf = pdf_from_layout_fixture("campbells")
@@ -177,10 +208,28 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
     assert card["totals"] == {"ex_gst": "$33.64", "gst": "$3.36", "inc_gst": "$37.00"}
     assert card["charges"] == [{"description": "FUEL LEVY", "ex_gst": "$1.00", "inc_gst": "$1.10"}]
     assert card["rows"] == [
-        ["08/04/2026", "90001", "009001", "FAKE CHIPS 50GM", "12", "2.0750", "3.99", ""],
-        ["08/04/2026", "90001", "009002", "FAKE SPRAY 250ML", "2", "5.5000", "8.95", ""],
+        [
+            "08/04/2026",
+            "90001",
+            "009001",
+            "FAKE CHIPS 50GM",
+            "12",
+            "2.0750",
+            "3.99",
+            "2000000000015",
+        ],
+        [
+            "08/04/2026",
+            "90001",
+            "009002",
+            "FAKE SPRAY 250ML",
+            "2",
+            "5.5000",
+            "8.95",
+            "2000000000022",
+        ],
     ]
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
-    assert b",009002,FAKE SPRAY 250ML,2,5.5000,8.95,\r\n" in download.data
+    assert b",009002,FAKE SPRAY 250ML,2,5.5000,8.95,2000000000022\r\n" in download.data

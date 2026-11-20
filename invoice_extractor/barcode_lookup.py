@@ -1,14 +1,19 @@
-"""Fill in barcodes that a supplier's invoice does not print, from a local lookup file.
+"""Per-product fixes from a lookup file: barcodes the invoice doesn't print, and case splits.
 
-Some suppliers (e.g. Coca-Cola) print only their own product code, but Tower arrives those
-suppliers' invoices by barcode. ``lookups/<profile id>_barcodes.csv`` maps the supplier's code
-to the barcode the shop scans:
+Some suppliers print only their own product code (Coca-Cola's "Material No.", Campbells'
+"ITM NO."), but Tower arrives those invoices by barcode. ``lookups/<profile id>_barcodes.csv``
+maps the supplier's code to the barcode the shop scans:
 
-    Supplier Code,Barcode,Description,Note
-    953346,9300675079655,375 CAN IB24 COCA-COLA ZERO SUGAR,
+    Supplier Code,Barcode,Split Into,Description,Note
+    953346,9300675079655,,375 CAN IB24 COCA-COLA ZERO SUGAR,
+    168117,9327329016620,10,PARK&SIMPS CLS ORIGINAL 200X20,
 
-Extra columns (Description, Note) are for people and are ignored here. A row with a blank
-barcode means "not known yet". The lookup is a store-specific file and is kept out of git.
+``Split Into`` (optional) is for lines the supplier invoices as one unit that Tower stocks as
+several: a cigarette carton of 10 packs, a cube of 30 cans. The row's quantity is multiplied
+by it, and its unit cost and RRP divided by it.
+
+Extra columns (Description, Note, ...) are for people and are ignored here. A blank barcode
+means "not known yet".
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ from __future__ import annotations
 import csv
 import dataclasses
 import os
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from invoice_extractor.errors import ValidationFailed
@@ -27,8 +34,17 @@ LOOKUP_DIR_VARIABLE = "INVOICE_LOOKUP_DIR"
 LOOKUP_FILE_SUFFIX = "_barcodes.csv"
 SUPPLIER_CODE_COLUMN = "Supplier Code"
 BARCODE_COLUMN = "Barcode"
+SPLIT_INTO_COLUMN = "Split Into"
 # utf-8-sig also accepts a file saved with a BOM (e.g. by Excel or Notepad).
 LOOKUP_ENCODING = "utf-8-sig"
+
+
+@dataclass(frozen=True)
+class LookupEntry:
+    """What the lookup knows about one supplier code."""
+
+    barcode: str = ""
+    split_into: int | None = None
 
 
 def lookup_dir() -> Path:
@@ -44,16 +60,38 @@ def lookup_path(profile_id: str) -> Path:
     return lookup_dir() / f"{profile_id}{LOOKUP_FILE_SUFFIX}"
 
 
-def load_barcode_lookup(path: Path) -> dict[str, str]:
-    """Read a lookup file into {supplier code: barcode}. A missing file gives an empty dict.
+def parse_split_into(text: str, supplier_code: str, file_name: str) -> int | None:
+    """A whole number of 2 or more, or None when blank (or 1, which changes nothing)."""
+    cleaned = text.strip()
+    if cleaned == "":
+        return None
+    try:
+        value = Decimal(cleaned)
+    except InvalidOperation as error:
+        raise ValidationFailed(
+            f"In {file_name}, 'Split Into' for {supplier_code} must be a whole number, "
+            f"not '{text}'."
+        ) from error
+    if value != value.to_integral_value() or value < 1:
+        raise ValidationFailed(
+            f"In {file_name}, 'Split Into' for {supplier_code} must be a whole number of 1 or "
+            f"more, not '{text}'."
+        )
+    if value == 1:
+        return None
+    return int(value)
 
-    Rows with a blank barcode are skipped. Raises ValidationFailed if the file is unreadable,
-    lacks the required columns, or lists one supplier code with two different barcodes.
+
+def load_barcode_lookup(path: Path) -> dict[str, LookupEntry]:
+    """Read a lookup file into {supplier code: LookupEntry}. A missing file gives {}.
+
+    Raises ValidationFailed if the file lacks the required columns, has a bad 'Split Into',
+    or lists one supplier code twice with different values.
     """
     if not path.exists():
         return {}
 
-    lookup: dict[str, str] = {}
+    lookup: dict[str, LookupEntry] = {}
     with path.open(encoding=LOOKUP_ENCODING, newline="") as stream:
         reader = csv.DictReader(stream)
         columns = reader.fieldnames or []
@@ -64,27 +102,52 @@ def load_barcode_lookup(path: Path) -> dict[str, str]:
             )
         for record in reader:
             supplier_code = (record.get(SUPPLIER_CODE_COLUMN) or "").strip()
-            barcode = (record.get(BARCODE_COLUMN) or "").strip()
-            if not supplier_code or not barcode:
+            if not supplier_code:
+                continue
+            entry = LookupEntry(
+                barcode=(record.get(BARCODE_COLUMN) or "").strip(),
+                split_into=parse_split_into(
+                    record.get(SPLIT_INTO_COLUMN) or "", supplier_code, path.name
+                ),
+            )
+            if entry == LookupEntry():
                 continue
             existing = lookup.get(supplier_code)
-            if existing is not None and existing != barcode:
+            if existing is not None and existing != entry:
                 raise ValidationFailed(
                     f"The barcode lookup {path.name} lists supplier code {supplier_code} "
-                    f"twice with different barcodes ({existing} and {barcode})."
+                    "twice with different values."
                 )
-            lookup[supplier_code] = barcode
+            lookup[supplier_code] = entry
     return lookup
 
 
-def fill_missing_barcodes(rows: list[TowerRow], lookup: dict[str, str]) -> list[TowerRow]:
-    """Return the rows with blank barcodes filled from the lookup. Printed barcodes win."""
-    filled: list[TowerRow] = []
+def split_row(row: TowerRow, split_into: int) -> TowerRow:
+    """One invoiced unit holds ``split_into`` Tower units: more of them, each cheaper."""
+    divisor = Decimal(split_into)
+    rrp = row.rrp
+    if rrp is not None:
+        rrp = rrp / divisor
+    return dataclasses.replace(
+        row,
+        quantity=row.quantity * divisor,
+        cost_inc_gst=row.cost_inc_gst / divisor,
+        rrp=rrp,
+    )
+
+
+def apply_lookup(rows: list[TowerRow], lookup: dict[str, LookupEntry]) -> list[TowerRow]:
+    """Apply splits and fill blank barcodes. A barcode printed on the invoice always wins."""
+    updated: list[TowerRow] = []
     for row in rows:
-        barcode = lookup.get(row.item_code, "")
-        if row.barcode or not barcode:
-            filled.append(row)
+        entry = lookup.get(row.item_code)
+        if entry is None:
+            updated.append(row)
             continue
-        # TowerRow is frozen, so build a copy with the barcode set.
-        filled.append(dataclasses.replace(row, barcode=barcode))
-    return filled
+        if entry.split_into is not None:
+            row = split_row(row, entry.split_into)
+        if not row.barcode and entry.barcode:
+            # TowerRow is frozen, so build a copy with the barcode set.
+            row = dataclasses.replace(row, barcode=entry.barcode)
+        updated.append(row)
+    return updated

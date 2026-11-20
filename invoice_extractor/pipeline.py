@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from invoice_extractor.barcode_lookup import fill_missing_barcodes, load_barcode_lookup, lookup_path
+from invoice_extractor.barcode_lookup import apply_lookup, load_barcode_lookup, lookup_path
 from invoice_extractor.errors import ValidationFailed
 from invoice_extractor.llm_client import InvoiceReader
 from invoice_extractor.models import ConversionResult, RawInvoice
@@ -27,12 +27,12 @@ def map_rows(raw: RawInvoice, profile: InvoiceProfile) -> tuple[list[TowerRow], 
 def add_lookup_barcodes(
     rows: list[TowerRow], profile: InvoiceProfile
 ) -> tuple[list[TowerRow], str | None]:
-    """Fill blank barcodes from lookups/<profile id>_barcodes.csv, if that file exists."""
+    """Apply lookups/<profile id>_barcodes.csv, if it exists: case splits and missing barcodes."""
     try:
         lookup = load_barcode_lookup(lookup_path(profile.id))
     except ValidationFailed as error:
         return rows, str(error)
-    return fill_missing_barcodes(rows, lookup), None
+    return apply_lookup(rows, lookup), None
 
 
 def convert_text(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -9,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from invoice_extractor.barcode_lookup import (
-    fill_missing_barcodes,
+    LookupEntry,
+    apply_lookup,
     load_barcode_lookup,
     lookup_path,
 )
@@ -51,12 +53,12 @@ def test_missing_file_gives_empty_lookup(tmp_path: Path) -> None:
 
 def test_reads_codes_and_skips_blank_barcodes(tmp_path: Path) -> None:
     path = write_lookup(tmp_path, HEADER + "001201,2000000000015,COLA,\n001202,,WATER,scan it\n")
-    assert load_barcode_lookup(path) == {"001201": "2000000000015"}
+    assert load_barcode_lookup(path) == {"001201": LookupEntry("2000000000015")}
 
 
 def test_accepts_a_file_saved_with_a_bom(tmp_path: Path) -> None:
     path = write_lookup(tmp_path, HEADER + "001201,2000000000015,COLA,\n", encoding="utf-8-sig")
-    assert load_barcode_lookup(path) == {"001201": "2000000000015"}
+    assert load_barcode_lookup(path) == {"001201": LookupEntry("2000000000015")}
 
 
 def test_missing_columns_raise_readable_error(tmp_path: Path) -> None:
@@ -73,8 +75,8 @@ def test_conflicting_duplicate_raises(tmp_path: Path) -> None:
 
 def test_fill_only_blank_barcodes() -> None:
     rows = [make_row("001201"), make_row("001202", barcode="2000000000039"), make_row("009999")]
-    lookup = {"001201": "2000000000015", "001202": "2000000000022"}
-    filled = fill_missing_barcodes(rows, lookup)
+    lookup = {"001201": LookupEntry("2000000000015"), "001202": LookupEntry("2000000000022")}
+    filled = apply_lookup(rows, lookup)
     assert [row.barcode for row in filled] == ["2000000000015", "2000000000039", ""]
 
 
@@ -100,3 +102,54 @@ def test_typo_in_lookup_barcode_is_flagged() -> None:
     result = check_barcodes(raw, [make_row("001201", "2000000000016")])
     assert result.status is Status.WARN
     assert "2000000000016" in result.details[0]
+
+
+SPLIT_HEADER = "Supplier Code,Barcode,Split Into,Description\n"
+
+
+def make_carton_row() -> TowerRow:
+    """A cigarette carton as the Campbells profile produces it: 1 unit at the carton price."""
+    return TowerRow(
+        invoice_date=datetime.date(2026, 3, 5),
+        invoice_number="1",
+        item_code="009100",
+        description="FAKE SMOKES 200X20",
+        quantity=Decimal(1),
+        cost_inc_gst=Decimal("367.28"),
+        rrp=Decimal("447.69"),
+        barcode="",
+    )
+
+
+def test_reads_split_into(tmp_path: Path) -> None:
+    text = SPLIT_HEADER + "009100,2000000000015,10,CARTON\n009101,2000000000022,,SINGLE\n"
+    lookup = load_barcode_lookup(write_lookup(tmp_path, text))
+    assert lookup["009100"] == LookupEntry("2000000000015", 10)
+    assert lookup["009101"] == LookupEntry("2000000000022", None)
+
+
+def test_split_without_barcode_is_kept(tmp_path: Path) -> None:
+    lookup = load_barcode_lookup(write_lookup(tmp_path, SPLIT_HEADER + "009100,,10,CARTON\n"))
+    assert lookup == {"009100": LookupEntry("", 10)}
+
+
+@pytest.mark.parametrize("bad_value", ["2.5", "0", "-3", "ten"])
+def test_bad_split_into_raises(tmp_path: Path, bad_value: str) -> None:
+    path = write_lookup(tmp_path, SPLIT_HEADER + f"009100,2000000000015,{bad_value},CARTON\n")
+    with pytest.raises(ValidationFailed, match="Split Into"):
+        load_barcode_lookup(path)
+
+
+def test_split_turns_a_carton_into_packs() -> None:
+    lookup = {"009100": LookupEntry("2000000000015", 10)}
+    (row,) = apply_lookup([make_carton_row()], lookup)
+    assert row.quantity == Decimal(10)
+    assert row.cost_inc_gst == Decimal("36.728")
+    assert row.rrp == Decimal("44.769")
+    assert row.barcode == "2000000000015"
+
+
+def test_split_keeps_credits_negative() -> None:
+    credit = dataclasses.replace(make_carton_row(), quantity=Decimal(-2))
+    (row,) = apply_lookup([credit], {"009100": LookupEntry("", 10)})
+    assert row.quantity == Decimal(-20)
