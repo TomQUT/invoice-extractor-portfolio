@@ -58,8 +58,10 @@ Ext Cost inc Levy, GST $, Ext Cost inc GST.
 - quantity: Qty Shipped, the first number with 3 decimals after the description.
 - qty_short: only printed when stock was short. Then the line shows two 3-decimal numbers
   before the barcode, and the second one is qty_short. Otherwise "".
-- barcode: the 8 to 14 digit number. Some lines have no barcode, so use "".
 - item_code: the 4 to 6 digit code just before the RRP. Keep leading zeros (e.g. "05337").
+- barcode: the 8 to 14 digit number before the item code. If that barcode column is empty,
+  use "". For example, after Qty Shipped, `1.000 71999 0.00 OUTER` has item_code "71999",
+  barcode "", and RRP "0.00".
 - rrp: the 2-decimal number after the item code. If words such as "OUT OF STOCK",
   "SUPPLIER LATE" or "Deleted" are printed there instead, copy those words into "status" and
   set rrp to "".
