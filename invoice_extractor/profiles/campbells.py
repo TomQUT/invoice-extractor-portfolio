@@ -135,7 +135,6 @@ class CampbellsProfile(InvoiceProfile):
             price = parse_decimal(
                 line.extra["unit_price_inc_gst"], f"GST-inclusive price for item {line.item_code}"
             )
-            rrp = parse_decimal(line.extra["rrp"], f"recommended retail price for {line.item_code}")
             rows.append(
                 TowerRow(
                     invoice_date=date,
@@ -144,7 +143,9 @@ class CampbellsProfile(InvoiceProfile):
                     description=line.description,
                     quantity=supplied * retail_units,
                     cost_inc_gst=unit_cost(price, retail_units),
-                    rrp=rrp if rrp > 0 else None,
+                    # Blank on purpose: the shop keeps its own sell prices in Tower. Campbells'
+                    # REC.RET often differs from them (and is per case for cartons and cubes).
+                    rrp=None,
                     barcode=line.barcode,
                 )
             )

@@ -189,8 +189,8 @@ def test_campbells_split_into_turns_a_case_into_units(isolated_lookup_dir) -> No
         client, [(pdf_from_layout_fixture("campbells"), "campbells.pdf")], invoice_type="campbells"
     )
     card = response.get_json()["invoices"][0]
-    # FAKE SPRAY: 2 each at $5.50 -> 6 units at $1.8333, RRP 8.95 / 3
-    assert card["rows"][1][3:] == ["FAKE SPRAY 250ML", "6", "1.8333", "2.98", "2000000000022"]
+    # FAKE SPRAY: 2 each at $5.50 -> 6 units at $1.8333; RRP stays blank for Campbells
+    assert card["rows"][1][3:] == ["FAKE SPRAY 250ML", "6", "1.8333", "", "2000000000022"]
 
 
 def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lookup_dir) -> None:
@@ -215,7 +215,7 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
             "FAKE CHIPS 50GM",
             "12",
             "2.0750",
-            "3.99",
+            "",
             "2000000000015",
         ],
         [
@@ -225,11 +225,11 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
             "FAKE SPRAY 250ML",
             "2",
             "5.5000",
-            "8.95",
+            "",
             "2000000000022",
         ],
     ]
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
-    assert b",009002,FAKE SPRAY 250ML,2,5.5000,8.95,2000000000022\r\n" in download.data
+    assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022\r\n" in download.data

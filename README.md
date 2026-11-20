@@ -40,7 +40,8 @@ Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barc
   37.420 × 1.10 ÷ 12 = `3.4302`. This was checked byte-for-byte against a CSV that Tower
   imported successfully.
 - `RRP` is 2 dp.
-- `RRP` is blank when the supplier prints none, so Tower keeps its existing RRP.
+- `RRP` is blank when the supplier prints none (Coca-Cola), and always blank for Campbells, so
+  Tower keeps your own sell price. Distributors invoices fill it from the invoice.
 - `Barcode` is text, never reformatted.
 - One file per invoice: `output/<invoice_number>.csv`.
 
