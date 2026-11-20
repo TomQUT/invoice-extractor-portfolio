@@ -118,8 +118,8 @@ Supplier Code,Barcode,Description,Tower Item,Note
 If an invoice contains a product that isn't in the lookup yet, the **Barcodes for Tower** check
 FAILs and lists it, so the CSV is never sent to Tower with blank barcodes. Add the product's
 single-can/bottle barcode (from Tower's Supplier Stock Listing or by scanning it) and convert
-again. Lookup files are store-specific and git-ignored, so copy them to each computer. See
-[lookups/README.md](lookups/README.md).
+again. The lookup files are committed (the repo is private), so `git pull` keeps every computer
+up to date. See [lookups/README.md](lookups/README.md).
 
 ## Web app
 

@@ -17,5 +17,6 @@ Supplier Code,Barcode,Description,Note
   it, so you can add it before Tower rejects the import.
 - Use the barcode of the **single** can/bottle, not the carton.
 - Edit with Notepad or VS Code, not Excel: Excel turns barcodes into `9.30068E+12`.
-- These files are store-specific and git-ignored, so copy them to each computer you use, or set
-  `INVOICE_LOOKUP_DIR` to a shared folder.
+- These files are your store's product range. They are committed to the repo **only because
+  the repo is private**, so `git pull` brings them to every computer. If the repo is ever made
+  public, take them out of git first (see `.gitignore`).

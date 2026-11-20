@@ -7,9 +7,11 @@ invoices/*
 output/*
 !invoices/.gitkeep
 !output/.gitkeep
-# Store-specific barcode lookups (lookups/<type>_barcodes.csv) stay local.
 lookups/*
 !lookups/README.md
+# Barcode lookups are store data. They are committed only because this repo is PRIVATE.
+# If the repo is ever made public, remove this line and the files from git first.
+!lookups/*_barcodes.csv
 
 # The only allowed exceptions: the FAKE fixture invoice and the golden CSV.
 !tests/fixtures/fake_distributors_invoice.pdf
