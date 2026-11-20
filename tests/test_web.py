@@ -1,4 +1,4 @@
-"""Flask app: dropdown, upload -> preview -> download, non-PDF rejection."""
+"""Flask app: supplier selector, upload, preview, download and file validation."""
 
 from __future__ import annotations
 
@@ -25,9 +25,15 @@ def upload(client, files: list[tuple[bytes, str]], invoice_type: str = "distribu
     return client.post("/convert", data=data, content_type="multipart/form-data")
 
 
-def test_dropdown_lists_registered_profiles(client) -> None:
+def test_supplier_selector_loads_each_logo(client) -> None:
     page = client.get("/").get_data(as_text=True)
-    assert '<option value="distributors">The Distributors Brisbane</option>' in page
+    for profile_id, extension in [("distributors", "jpg"), ("coke", "png"), ("campbells", "png")]:
+        assert f'id="supplier-{profile_id}" name="invoice_type"' in page
+        path = f"/static/suppliers/{profile_id}.{extension}"
+        assert f'src="{path}"' in page
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.mimetype.startswith("image/")
 
 
 def test_upload_preview_and_download(client, fake_pdf_bytes: bytes) -> None:
@@ -37,6 +43,10 @@ def test_upload_preview_and_download(client, fake_pdf_bytes: bytes) -> None:
 
     assert card["ok"] is True
     assert card["invoice_number"] == "9900123"
+    assert card["totals"] == {"ex_gst": "$228.21", "gst": "$21.38", "inc_gst": "$249.59"}
+    assert card["charges"] == [
+        {"description": "Service Handling Fee", "ex_gst": "$9.00", "inc_gst": "$9.90"}
+    ]
     assert card["blocked"] is False
     assert len(card["rows"]) == 8
     assert card["rows"][0][:2] == ["05/03/2026", "9900123"]
@@ -57,6 +67,8 @@ def test_totals_fail_disables_download(distributors_answer: dict[str, Any], fake
     card = upload(app.test_client(), [(fake_pdf_bytes, "invoice.pdf")]).get_json()["invoices"][0]
     assert card["blocked"] is True
     assert card["download_url"] is None
+    assert card["totals"]["inc_gst"] == "$999.99"
+    assert any(check["status"] == "FAIL" for check in card["checks"])
 
 
 def test_non_pdf_is_rejected(client, fake_pdf_bytes: bytes) -> None:
@@ -109,14 +121,14 @@ def unexpected_api_call() -> None:
 
 def test_coke_web_upload_uses_local_reader() -> None:
     client = create_app(reader_factory=unexpected_api_call).test_client()
-    page = client.get("/").get_data(as_text=True)
-    assert '<option value="coke">Coca-Cola Europacific Partners</option>' in page
 
     response = upload(client, [(pdf_from_layout_fixture("coke"), "coke.pdf")], invoice_type="coke")
     assert response.status_code == 200
     card = response.get_json()["invoices"][0]
     assert card["ok"], card["error"]
     assert not card["blocked"], card["checks"]
+    assert card["totals"] == {"ex_gst": "$136.79", "gst": "$11.28", "inc_gst": "$148.07"}
+    assert card["charges"] == []
     assert [row[2:] for row in card["rows"]] == [
         ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", ""],
         ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", ""],
@@ -132,8 +144,6 @@ def test_coke_web_upload_uses_local_reader() -> None:
 
 def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
     client = create_app(reader_factory=unexpected_api_call).test_client()
-    page = client.get("/").get_data(as_text=True)
-    assert '<option value="campbells">Campbell&#39;s</option>' in page
 
     pdf = pdf_from_layout_fixture("campbells")
     response = upload(client, [(pdf, "campbells.pdf")], invoice_type="campbells")
@@ -141,6 +151,8 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
     card = response.get_json()["invoices"][0]
     assert card["ok"], card["error"]
     assert not card["blocked"], card["checks"]
+    assert card["totals"] == {"ex_gst": "$33.64", "gst": "$3.36", "inc_gst": "$37.00"}
+    assert card["charges"] == [{"description": "FUEL LEVY", "ex_gst": "$1.00", "inc_gst": "$1.10"}]
     assert card["rows"] == [
         ["08/04/2026", "90001", "009001", "FAKE CHIPS 50GM", "12", "2.0750", "3.99", ""],
         ["08/04/2026", "90001", "009002", "FAKE SPRAY 250ML", "2", "5.5000", "8.95", ""],

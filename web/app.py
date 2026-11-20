@@ -13,18 +13,20 @@ import os
 import secrets
 from collections import OrderedDict
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from flask import Flask, Response, abort, jsonify, render_template, request
 
-from invoice_extractor.errors import InvoiceExtractorError
+from invoice_extractor.conversions import parse_optional_decimal
+from invoice_extractor.errors import InvoiceExtractorError, ValidationFailed
 from invoice_extractor.llm_client import DeepSeekClient, InvoiceReader, LLMSettings
-from invoice_extractor.models import ConversionResult
+from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pipeline import convert
-from invoice_extractor.profiles import PROFILES, get_profile
-from invoice_extractor.tower_csv import TOWER_COLUMNS, row_to_fields, tower_csv_bytes
+from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
+from invoice_extractor.tower_csv import TOWER_COLUMNS, format_money, row_to_fields, tower_csv_bytes
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "127.0.0.1"
@@ -36,6 +38,11 @@ PDF_SUFFIX = ".pdf"
 UPLOAD_FIELD = "files"
 TYPE_FIELD = "invoice_type"
 HTTP_BAD_REQUEST = 400
+SUPPLIER_LOGOS = {
+    "distributors": "suppliers/distributors.jpg",
+    "coke": "suppliers/coke.png",
+    "campbells": "suppliers/campbells.png",
+}
 
 ReaderFactory = Callable[[], InvoiceReader]
 
@@ -77,7 +84,44 @@ def error_card(filename: str, message: str) -> dict[str, Any]:
     return {"source_name": filename, "ok": False, "error": message}
 
 
-def result_card(result: ConversionResult, csv_cache: CsvCache) -> dict[str, Any]:
+def display_amount(value: Decimal | str | None) -> str | None:
+    """Format a printed or parsed amount for the browser, leaving missing amounts blank."""
+    if isinstance(value, str):
+        try:
+            value = parse_optional_decimal(value, "invoice amount")
+        except ValidationFailed:
+            return None
+    if value is None or not value.is_finite():
+        return None
+    rounded = Decimal(format_money(value))
+    sign = "-" if rounded < 0 else ""
+    return f"{sign}${abs(rounded):,}"
+
+
+def invoice_totals(raw: RawInvoice, profile: InvoiceProfile) -> dict[str, str | None]:
+    """Use the same invoice figures as validation, even when validation blocks export."""
+    try:
+        subtotal = profile.printed_total_ex_gst(raw)
+    except ValidationFailed:
+        subtotal = None
+    try:
+        total = profile.printed_total_inc_gst(raw)
+    except ValidationFailed:
+        total = None
+
+    gst = None
+    if subtotal is not None and subtotal.is_finite() and total is not None and total.is_finite():
+        gst = total - subtotal
+    return {
+        "ex_gst": display_amount(subtotal),
+        "gst": display_amount(gst),
+        "inc_gst": display_amount(total),
+    }
+
+
+def result_card(
+    result: ConversionResult, profile: InvoiceProfile, csv_cache: CsvCache
+) -> dict[str, Any]:
     """Everything the page needs to draw one invoice card."""
     blocked = result.has_blocking_failure or not result.rows
     download_url = None
@@ -102,11 +146,21 @@ def result_card(result: ConversionResult, csv_cache: CsvCache) -> dict[str, Any]
 
     return {
         "source_name": result.source_name,
+        "supplier": profile.display_name,
         "ok": True,
         "error": None,
         "invoice_number": result.raw.invoice_number,
         "invoice_date": result.raw.invoice_date,
         "document_type": result.raw.document_type,
+        "totals": invoice_totals(result.raw, profile),
+        "charges": [
+            {
+                "description": charge.description,
+                "ex_gst": display_amount(charge.total_ex_gst),
+                "inc_gst": display_amount(charge.total_inc_gst),
+            }
+            for charge in result.raw.charges
+        ],
         "checks": checks,
         "columns": list(TOWER_COLUMNS),
         "rows": rows,
@@ -128,7 +182,13 @@ def create_app(reader_factory: ReaderFactory | None = None) -> Flask:
     def index() -> str:
         profile_choices = []
         for profile in PROFILES.values():
-            profile_choices.append({"id": profile.id, "name": profile.display_name})
+            profile_choices.append(
+                {
+                    "id": profile.id,
+                    "name": profile.display_name,
+                    "logo": SUPPLIER_LOGOS.get(profile.id),
+                }
+            )
         return render_template("index.html", profiles=profile_choices)
 
     @app.post("/convert")
@@ -157,7 +217,7 @@ def create_app(reader_factory: ReaderFactory | None = None) -> Flask:
             except InvoiceExtractorError as error:
                 cards.append(error_card(filename, str(error)))
                 continue
-            cards.append(result_card(result, csv_cache))
+            cards.append(result_card(result, profile, csv_cache))
 
         return jsonify({"invoices": cards})
 
