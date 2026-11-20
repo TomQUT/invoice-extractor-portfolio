@@ -117,9 +117,15 @@ drift is normal. The $0.05 tolerance holds for every sample, though not by much.
 | Item Code | Item Code (verbatim, leading zeros kept) |
 | Description | Item Description (+ wrapped continuation) |
 | Quantity | **retail units**: Qty Shipped × Units per Outer when Sold As = `OUTER`; Qty Shipped when `UNIT` |
-| Cost Inc GST | Ext Cost inc GST ÷ Quantity (per retail unit) |
+| Cost Inc GST | Price inc Levy × (1 + GST rate) ÷ retail units per Sold As unit, 4 dp. Falls back to Ext Cost inc GST ÷ Quantity if no unit price was copied |
 | RRP | RRP (blank when `0.00`, so Tower keeps its existing RRP) |
 | Barcode | Barcode (verbatim text; blank when missing) |
+
+Why the unit price rather than the line total: the line total is already rounded to cents,
+so dividing it by 12 or 24 drifts in the 4th decimal. A CSV that Tower imported successfully
+uses Price inc Levy × 1.1 ÷ units, and the profile reproduces it byte-for-byte. A separate
+check (`Qty Shipped × Price inc Levy = Ext Cost inc Levy`, within 1 cent) catches a misread
+unit price, because the invoice-total check only covers the line totals.
 
 Why retail units: the RRP column is per single retail item (e.g. a bar of
 chocolate, not the box of 24), and the barcode is the retail barcode the shop

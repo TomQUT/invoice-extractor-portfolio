@@ -20,6 +20,7 @@ from invoice_extractor.validation import (
     check_line_notes,
     check_required_fields,
     check_totals,
+    check_unit_prices,
     check_unshipped_lines,
     check_values_in_text,
     is_valid_gtin,
@@ -89,6 +90,36 @@ def test_totals_fail_when_no_printed_total(distributors_answer: dict[str, Any]) 
 def test_totals_fail_on_unreadable_amount(distributors_answer: dict[str, Any]) -> None:
     distributors_answer["lines"][0]["line_total_inc_gst"] = "abc"
     result = check_totals(RawInvoice.from_dict(distributors_answer), PROFILE)
+    assert result.status is Status.FAIL
+
+
+# Unit prices ----------------------------------------------------------------------------------
+
+
+def test_unit_prices_pass_on_fixture(distributors_raw: RawInvoice) -> None:
+    # Includes 1 x 26.214 vs a printed 26.21: supplier rounding within one cent.
+    assert check_unit_prices(distributors_raw).status is Status.PASS
+
+
+def test_misread_unit_price_fails(distributors_answer: dict[str, Any]) -> None:
+    distributors_answer["lines"][1]["unit_price_ex_gst"] = "5.900"  # really 9.500
+    result = check_unit_prices(RawInvoice.from_dict(distributors_answer))
+    assert result.status is Status.FAIL
+    assert result.details[0].startswith("Line 2:")
+
+
+def test_no_unit_prices_passes(distributors_answer: dict[str, Any]) -> None:
+    for line in distributors_answer["lines"]:
+        line["unit_price_ex_gst"] = ""
+    result = check_unit_prices(RawInvoice.from_dict(distributors_answer))
+    assert result.status is Status.PASS
+
+
+def test_unit_price_must_be_on_the_items_pdf_line(distributors_answer: dict[str, Any]) -> None:
+    distributors_answer["lines"][0]["unit_price_ex_gst"] = "51.600"  # another line's price
+    result = check_values_in_text(
+        RawInvoice.from_dict(distributors_answer), extract_text(FAKE_PDF).joined()
+    )
     assert result.status is Status.FAIL
 
 

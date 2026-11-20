@@ -21,7 +21,7 @@ from invoice_extractor.models import ConversionResult
 from invoice_extractor.pdf_text import extract_text
 from invoice_extractor.pipeline import convert_text, write_result_csv
 from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
-from invoice_extractor.tower_csv import format_date, format_money, format_quantity
+from invoice_extractor.tower_csv import format_cost, format_date, format_quantity
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DEFAULT_OUTPUT_DIR = PROJECT_DIR / "output"
@@ -85,11 +85,11 @@ def print_row_preview(result: ConversionResult) -> None:
     print(f"  {len(result.rows)} rows. First {min(PREVIEW_ROW_LIMIT, len(result.rows))}:")
     for row in result.rows[:PREVIEW_ROW_LIMIT]:
         quantity = format_quantity(row.quantity)
-        cost = format_money(row.cost_inc_gst)
+        cost = format_cost(row.cost_inc_gst)
         description = row.description[:PREVIEW_DESCRIPTION_WIDTH]
         print(
             f"    {row.item_code:>6}  {description:<{PREVIEW_DESCRIPTION_WIDTH}} "
-            f"qty {quantity:>4}  cost ${cost:>7}  {row.barcode}"
+            f"qty {quantity:>4}  cost ${cost:>8}  {row.barcode}"
         )
 
 

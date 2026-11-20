@@ -23,13 +23,17 @@ Supported invoice types: `distributors` (The Distributors Brisbane tax invoices)
 
 ```
 Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode
-05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.65,3.00,2000000000015
+05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.6500,3.00,2000000000015
 ```
 
 - One header line, comma-delimited, UTF-8 without BOM, CRLF line endings, quotes only when needed.
 - `Invoice Date` is DD/MM/YYYY. `Item Code` is the supplier's stock code (leading zeros kept).
 - `Quantity` is in **retail units** (an outer of 24 = 24). Credits/returns are negative.
-- `Cost Inc GST` is the **unit** cost including GST, 2 dp (rounded half-up).
+- `Cost Inc GST` is the cost of **one retail unit** including GST, **4 dp** (rounded half-up),
+  worked out from the invoice's unit price: e.g. 37.420 ex GST per outer of 12 →
+  37.420 × 1.10 ÷ 12 = `3.4302`. This was checked byte-for-byte against a CSV that Tower
+  imported successfully.
+- `RRP` is 2 dp.
 - `RRP` is blank when the supplier prints none, so Tower keeps its existing RRP.
 - `Barcode` is text, never reformatted.
 - One file per invoice: `output/<invoice_number>.csv`.
@@ -85,6 +89,7 @@ the CSV path. The exit code is non-zero if any invoice was not converted.
 | Check | Result when it fails | Blocks CSV? |
 |---|---|---|
 | Totals: Σ line totals (+ fees) = printed invoice total, ex and inc GST, within $0.05 | FAIL | yes |
+| Unit prices: quantity × unit price = printed line total, within 1 cent | FAIL | yes |
 | Values found in PDF: every item code, barcode and quantity is on its line in the PDF text | FAIL | yes |
 | Required fields: invoice number, date, and description/qty/cost on every row | FAIL | yes |
 | Barcode check digits (EAN-8, UPC-A, EAN-13, GTIN-14) | WARN | no |
@@ -132,7 +137,8 @@ Uploaded PDFs are processed in memory and never saved to disk.
    - `prompt_instructions`: what to copy from where, in this supplier's layout
    - `json_schema`: must include the common keys (`invoice_number`, `invoice_date`,
      `document_type`, `total_ex_gst`, `total_inc_gst`, and per line `description`, `item_code`,
-     `barcode`, `quantity`, `line_total_ex_gst`, `line_total_inc_gst`, `note`)
+     `barcode`, `quantity`, `unit_price_ex_gst`, `line_total_ex_gst`, `line_total_inc_gst`,
+     `note`)
    - `looks_like(text)`: spot this supplier's name/website in the text
    - `to_tower_rows(raw)`: return `list[TowerRow]`, with all arithmetic in `Decimal`
    - override `printed_total_ex_gst` / `printed_total_inc_gst` if the totals are printed oddly

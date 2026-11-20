@@ -53,12 +53,13 @@ Item table columns, left to right: Item Description, Qty Shipped, Qty Short, Bar
 Item Code, RRP, Sold As, Units per Outer, GST, Promo, Price ex Levy, Levy, Price inc Levy,
 Ext Cost inc Levy, GST $, Ext Cost inc GST.
 - Promo and Levy are often blank, so count from the RIGHT: on every item line the LAST number
-  is line_total_inc_gst, the second-last is the GST $ amount (do not copy it), and the
-  THIRD-last is line_total_ex_gst.
+  is line_total_inc_gst, the second-last is the GST $ amount (do not copy it), the
+  THIRD-last is line_total_ex_gst, and the FOURTH-last is unit_price_ex_gst (the
+  "Price inc Levy" column, 3 decimals, e.g. "37.420").
 - quantity: Qty Shipped, the first number with 3 decimals after the description.
 - qty_short: only printed when stock was short. Then the line shows two 3-decimal numbers
   before the barcode, and the second one is qty_short. Otherwise "".
-- item_code: the 4 to 6 digit code just before the RRP. Keep leading zeros (e.g. "05337").
+- item_code: the 4 to 6 digit code just before the RRP. Keep leading zeros (e.g. "01234").
 - barcode: the 8 to 14 digit number before the item code. If that barcode column is empty,
   use "". For example, after Qty Shipped, `1.000 71999 0.00 OUTER` has item_code "71999",
   barcode "", and RRP "0.00".
@@ -101,6 +102,7 @@ JSON_SCHEMA: dict[str, Any] = {
             "sold_as": "<UNIT or OUTER>",
             "units_per_outer": "<Units per Outer>",
             "gst_rate": "<GST rate>",
+            "unit_price_ex_gst": "<Price inc Levy>",
             "line_total_ex_gst": "<Ext Cost inc Levy>",
             "line_total_inc_gst": "<Ext Cost inc GST>",
             "note": "<remark printed under the item, or empty>",
@@ -146,6 +148,33 @@ def retail_units_per_sold_unit(line: RawLine) -> Decimal:
     if units <= ZERO:
         raise ValidationFailed(f"The units per outer for {describe_line(line)} is not positive.")
     return units
+
+
+def line_is_negative(line: RawLine) -> bool:
+    """True when a printed line total is negative (a returned / credited line)."""
+    label = describe_line(line)
+    for total_text in (line.line_total_inc_gst, line.line_total_ex_gst):
+        total = parse_optional_decimal(total_text, f"line total for {label}")
+        if total is not None and total < ZERO:
+            return True
+    return False
+
+
+def cost_per_retail_unit(line: RawLine, retail_units: Decimal, retail_quantity: Decimal) -> Decimal:
+    """Unit cost inc GST for one retail unit.
+
+    Preferred: Price inc Levy (per Sold As unit, ex GST, 3 dp) plus GST, divided by the retail
+    units in it. This matches CSVs Tower has accepted, and is more precise than dividing the
+    line total, which the supplier has already rounded to cents.
+    Fallback when no unit price was copied: line total inc GST / retail quantity.
+    """
+    label = describe_line(line)
+    if is_blank(line.unit_price_ex_gst):
+        return unit_cost(line_total_inc_gst(line), retail_quantity)
+
+    unit_price_ex_gst = parse_decimal(line.unit_price_ex_gst, f"unit price for {label}")
+    gst_rate = parse_decimal(line.extra.get("gst_rate", ""), f"GST rate for {label}")
+    return add_gst(abs(unit_price_ex_gst), gst_rate) / retail_units
 
 
 def line_total_inc_gst(line: RawLine) -> Decimal:
@@ -228,11 +257,11 @@ class DistributorsProfile(InvoiceProfile):
             # Short-shipped / out of stock: nothing arrived, so nothing to receive in Tower.
             return None
 
-        retail_quantity = abs(quantity_shipped) * retail_units_per_sold_unit(line)
-        total_inc_gst = line_total_inc_gst(line)
-        cost_per_retail_unit = unit_cost(total_inc_gst, retail_quantity)
+        retail_units = retail_units_per_sold_unit(line)
+        retail_quantity = abs(quantity_shipped) * retail_units
+        unit_cost_inc_gst = cost_per_retail_unit(line, retail_units, retail_quantity)
 
-        is_credit = whole_document_is_credit or quantity_shipped < ZERO or total_inc_gst < ZERO
+        is_credit = whole_document_is_credit or quantity_shipped < ZERO or line_is_negative(line)
         signed_quantity = retail_quantity
         if is_credit:
             signed_quantity = -retail_quantity
@@ -243,7 +272,7 @@ class DistributorsProfile(InvoiceProfile):
             item_code=line.item_code,
             description=line.description,
             quantity=signed_quantity,
-            cost_inc_gst=cost_per_retail_unit,
+            cost_inc_gst=unit_cost_inc_gst,
             rrp=parse_rrp(line),
             barcode=line.barcode,
         )

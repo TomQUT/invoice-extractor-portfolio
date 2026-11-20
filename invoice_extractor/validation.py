@@ -16,6 +16,8 @@ from invoice_extractor.profiles.base import InvoiceProfile
 from invoice_extractor.tower_csv import TowerRow, format_money
 
 TOTALS_TOLERANCE = Decimal("0.05")
+# quantity x unit price vs. printed line total: allows the supplier's rounding to cents.
+LINE_PRICE_TOLERANCE = Decimal("0.01")
 GTIN_LENGTHS: tuple[int, ...] = (8, 12, 13, 14)  # EAN-8, UPC-A, EAN-13, GTIN-14
 GTIN_MODULUS = 10
 GTIN_ODD_POSITION_WEIGHT = 3  # weight for every second digit counting left from the check digit
@@ -31,6 +33,7 @@ CHECK_INVOICE_TYPE = "Invoice type"
 CHECK_NOTES = "Supplier notes"
 CHECK_UNSHIPPED = "Lines not supplied"
 CHECK_CONVERSION = "Convert lines"
+CHECK_UNIT_PRICES = "Unit prices match line totals"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -179,6 +182,7 @@ def check_values_in_text(raw: RawInvoice, pdf_text: str) -> ValidationResult:
             ("item code", line.item_code),
             ("barcode", line.barcode),
             ("quantity", line.quantity),
+            ("unit price", line.unit_price_ex_gst),
         ]
         missing.extend(find_value_problems(line_number, values_to_find, line_words))
 
@@ -193,6 +197,51 @@ def check_values_in_text(raw: RawInvoice, pdf_text: str) -> ValidationResult:
         CHECK_VALUES_IN_TEXT,
         Status.PASS,
         "Every item code, barcode and quantity appears in the PDF.",
+    )
+
+
+def line_price_problem(line_number: int, quantity: Decimal, price: Decimal, total: Decimal) -> str:
+    """Detail line for a unit price that does not agree with the line total."""
+    return (
+        f"Line {line_number}: {quantity} x ${price} = ${format_money(quantity * price)}, "
+        f"but the line total is ${format_money(total)}"
+    )
+
+
+def check_unit_prices(raw: RawInvoice) -> ValidationResult:
+    """Quantity x unit price must equal the printed ex-GST line total (within 1 cent).
+
+    The Tower cost is worked out from the unit price, and the invoice-total check only covers
+    line totals, so this is what catches a misread unit price.
+    """
+    problems: list[str] = []
+    checked_count = 0
+    try:
+        for line_number, line in enumerate(raw.lines, start=1):
+            if is_blank(line.unit_price_ex_gst) or is_blank(line.line_total_ex_gst):
+                continue
+            quantity = abs(parse_decimal(line.quantity, f"quantity on line {line_number}"))
+            price = abs(parse_decimal(line.unit_price_ex_gst, f"unit price on line {line_number}"))
+            total = abs(parse_decimal(line.line_total_ex_gst, f"line total on line {line_number}"))
+            checked_count += 1
+            if abs(quantity * price - total) > LINE_PRICE_TOLERANCE:
+                problems.append(line_price_problem(line_number, quantity, price, total))
+    except ValidationFailed as error:
+        return ValidationResult(CHECK_UNIT_PRICES, Status.FAIL, str(error))
+
+    if problems:
+        return ValidationResult(
+            CHECK_UNIT_PRICES,
+            Status.FAIL,
+            "Some unit prices do not agree with their line totals. A price may be misread.",
+            tuple(problems),
+        )
+    if checked_count == 0:
+        return ValidationResult(
+            CHECK_UNIT_PRICES, Status.PASS, "No unit prices to check (costs use line totals)."
+        )
+    return ValidationResult(
+        CHECK_UNIT_PRICES, Status.PASS, "Quantity x unit price matches every line total."
     )
 
 
@@ -383,6 +432,7 @@ def run_all_checks(
     """Run every check in a fixed order."""
     return [
         check_totals(raw, profile),
+        check_unit_prices(raw),
         check_values_in_text(raw, pdf_text),
         check_barcodes(raw),
         check_required_fields(raw, rows),

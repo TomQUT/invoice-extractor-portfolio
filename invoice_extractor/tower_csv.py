@@ -4,6 +4,8 @@
 # layout. Changing a column name, the column order, the date format, the number format, the
 # delimiter, the encoding or the line endings breaks every template in every store at once.
 # tests/test_tower_format.py fails if any of it changes.
+# Verified byte-for-byte against a CSV that Tower Retailer imported successfully (Cost Inc GST
+# with 4 dp, RRP with 2 dp, CRLF, no BOM).
 """The one and only Tower CSV writer.
 
 Profiles produce ``TowerRow`` objects. This module turns them into text. All formatting (date,
@@ -38,7 +40,10 @@ TOWER_DELIMITER = ","
 TOWER_LINE_TERMINATOR = "\r\n"
 # Plain UTF-8. "utf-8-sig" would add a BOM, which Tower reads as part of the first header name.
 TOWER_ENCODING = "utf-8"
-MONEY_QUANTUM = Decimal("0.01")
+MONEY_QUANTUM = Decimal("0.01")  # RRP
+# Cost Inc GST has 4 decimal places, as in a CSV Tower has accepted. Unit costs of outers
+# (e.g. 37.420 x 1.1 / 12 = 3.430166...) need the extra precision to stay accurate.
+COST_QUANTUM = Decimal("0.0001")
 
 
 @dataclass(frozen=True)
@@ -61,8 +66,13 @@ def format_date(value: datetime.date) -> str:
 
 
 def format_money(value: Decimal) -> str:
-    """Round half-up to 2 decimal places, e.g. Decimal('2.0475') -> '2.05'."""
+    """Round half-up to 2 decimal places, e.g. Decimal('2.0475') -> '2.05'. Used for RRP."""
     return str(value.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP))
+
+
+def format_cost(value: Decimal) -> str:
+    """Round half-up to 4 decimal places, e.g. Decimal('3.430166') -> '3.4302'."""
+    return str(value.quantize(COST_QUANTUM, rounding=ROUND_HALF_UP))
 
 
 def format_quantity(value: Decimal) -> str:
@@ -87,7 +97,7 @@ def row_to_fields(row: TowerRow) -> list[str]:
         row.item_code,
         row.description,
         format_quantity(row.quantity),
-        format_money(row.cost_inc_gst),
+        format_cost(row.cost_inc_gst),
         format_optional_money(row.rrp),
         row.barcode,
     ]

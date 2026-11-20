@@ -21,6 +21,7 @@ from invoice_extractor.profiles import PROFILES, get_profile
 from invoice_extractor.tower_csv import (
     TOWER_COLUMNS,
     TowerRow,
+    format_cost,
     format_money,
     format_quantity,
     tower_csv_bytes,
@@ -53,6 +54,7 @@ EXPECTED_HEADER_LINE = (
 UTF8_BOM = b"\xef\xbb\xbf"
 DATE_PATTERN = re.compile(r"^\d{2}/\d{2}/\d{4}$")
 MONEY_PATTERN = re.compile(r"^-?\d+\.\d{2}$")
+COST_PATTERN = re.compile(r"^-?\d+\.\d{4}$")
 QUANTITY_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
 
 
@@ -98,8 +100,16 @@ def test_tower_row_is_immutable() -> None:
     ("value", "expected"),
     [("2.0475", "2.05"), ("2.365", "2.37"), ("2.4025", "2.40"), ("10", "10.00"), ("0.005", "0.01")],
 )
-def test_money_rounds_half_up_to_two_places(value: str, expected: str) -> None:
+def test_rrp_money_rounds_half_up_to_two_places(value: str, expected: str) -> None:
     assert format_money(Decimal(value)) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("3.430166", "3.4302"), ("2.40295", "2.4030"), ("3.575", "3.5750"), ("2.5", "2.5000")],
+)
+def test_cost_rounds_half_up_to_four_places(value: str, expected: str) -> None:
+    assert format_cost(Decimal(value)) == expected
 
 
 @pytest.mark.parametrize(
@@ -137,7 +147,7 @@ def assert_tower_format(content: bytes) -> None:
         assert item_code, "missing item code"
         assert description, "missing description"
         assert QUANTITY_PATTERN.match(quantity), f"bad quantity {quantity!r}"
-        assert MONEY_PATTERN.match(cost), f"cost not 2 dp: {cost!r}"
+        assert COST_PATTERN.match(cost), f"cost not 4 dp: {cost!r}"
         assert rrp == "" or MONEY_PATTERN.match(rrp), f"RRP not 2 dp: {rrp!r}"
 
 

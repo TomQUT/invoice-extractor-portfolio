@@ -27,6 +27,7 @@ COMMON_LINE_KEYS: tuple[str, ...] = (
     "item_code",
     "barcode",
     "quantity",
+    "unit_price_ex_gst",
     "line_total_ex_gst",
     "line_total_inc_gst",
     "note",
@@ -61,6 +62,7 @@ class RawLine:
     quantity: str
     line_total_ex_gst: str
     line_total_inc_gst: str
+    unit_price_ex_gst: str = ""  # price per invoiced (Sold As) unit, ex GST; "" if not printed
     note: str = ""
     extra: dict[str, str] = field(default_factory=dict)
 
@@ -74,6 +76,7 @@ class RawLine:
             quantity=as_text(data.get("quantity")),
             line_total_ex_gst=as_text(data.get("line_total_ex_gst")),
             line_total_inc_gst=as_text(data.get("line_total_inc_gst")),
+            unit_price_ex_gst=as_text(data.get("unit_price_ex_gst")),
             note=as_text(data.get("note")),
             extra=split_known_keys(data, COMMON_LINE_KEYS),
         )

@@ -59,6 +59,40 @@ def test_outer_is_converted_to_retail_units_and_unit_cost() -> None:
     assert row.cost_inc_gst == Decimal("1.65")  # 39.60 / 24
 
 
+def test_cost_uses_unit_price_plus_gst_per_retail_unit() -> None:
+    # 37.420 x 1.10 / 12 = 3.430166..., more precise than the cent-rounded 41.16 / 12 = 3.43
+    line = make_line(
+        unit_price_ex_gst="37.420",
+        units_per_outer="12",
+        line_total_ex_gst="37.42",
+        line_total_inc_gst="41.16",
+    )
+    row = only_row(make_invoice([line]))
+    assert row.quantity == Decimal("12")
+    assert row.cost_inc_gst == Decimal("37.420") * Decimal("1.10") / Decimal("12")
+
+
+def test_unit_price_cost_for_unit_and_gst_free_lines() -> None:
+    unit_line = make_line(sold_as="UNIT", quantity="3.000", unit_price_ex_gst="3.250")
+    gst_free = make_line(item_code="05001", unit_price_ex_gst="2.500", gst_rate="0.00")
+    rows = PROFILE.to_tower_rows(make_invoice([unit_line, gst_free]))
+    assert rows[0].quantity == Decimal("3")
+    assert rows[0].cost_inc_gst == Decimal("3.5750")  # 3.250 x 1.10
+    assert rows[1].cost_inc_gst == Decimal("2.500") / Decimal("24")
+
+
+def test_credit_with_unit_price_keeps_cost_positive() -> None:
+    line = make_line(
+        quantity="-1.000",
+        unit_price_ex_gst="-36.000",
+        line_total_ex_gst="-36.00",
+        line_total_inc_gst="-39.60",
+    )
+    row = only_row(make_invoice([line]))
+    assert row.quantity == Decimal("-24")
+    assert row.cost_inc_gst == Decimal("1.65")
+
+
 def test_unit_lines_keep_the_shipped_quantity() -> None:
     line = make_line(sold_as="UNIT", quantity="2.000", line_total_inc_gst="20.90")
     row = only_row(make_invoice([line]))
@@ -66,6 +100,7 @@ def test_unit_lines_keep_the_shipped_quantity() -> None:
     assert row.cost_inc_gst == Decimal("10.45")
 
 
+# Without a unit price the profile falls back to line total / quantity.
 def test_ex_gst_is_converted_to_inc_gst_when_inc_is_not_printed() -> None:
     line = make_line(line_total_inc_gst="", line_total_ex_gst="36.00", gst_rate="10.00")
     row = only_row(make_invoice([line]))

@@ -19,6 +19,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "24",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "36.000",
       "line_total_ex_gst": "36.00",
       "line_total_inc_gst": "39.60",
       "note": ""
@@ -34,6 +35,7 @@
       "sold_as": "UNIT",
       "units_per_outer": "6",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "9.500",
       "line_total_ex_gst": "19.00",
       "line_total_inc_gst": "20.90",
       "note": ""
@@ -49,6 +51,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "12",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "26.214",
       "line_total_ex_gst": "26.21",
       "line_total_inc_gst": "28.83",
       "note": ""
@@ -64,6 +67,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "24",
       "gst_rate": "0.00",
+      "unit_price_ex_gst": "14.400",
       "line_total_ex_gst": "14.40",
       "line_total_inc_gst": "14.40",
       "note": ""
@@ -79,6 +83,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "12",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "30.000",
       "line_total_ex_gst": "0.00",
       "line_total_inc_gst": "0.00",
       "note": ""
@@ -94,6 +99,7 @@
       "sold_as": "UNIT",
       "units_per_outer": "6",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "5.000",
       "line_total_ex_gst": "15.00",
       "line_total_inc_gst": "16.50",
       "note": ""
@@ -109,6 +115,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "24",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "51.600",
       "line_total_ex_gst": "51.60",
       "line_total_inc_gst": "56.76",
       "note": "PRICE RISE - 01/03/26"
@@ -124,6 +131,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "30",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "21.000",
       "line_total_ex_gst": "21.00",
       "line_total_inc_gst": "23.10",
       "note": ""
@@ -139,6 +147,7 @@
       "sold_as": "OUTER",
       "units_per_outer": "40",
       "gst_rate": "10.00",
+      "unit_price_ex_gst": "36.000",
       "line_total_ex_gst": "36.00",
       "line_total_inc_gst": "39.60",
       "note": ""
