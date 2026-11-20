@@ -33,6 +33,9 @@ class InvoiceProfile(ABC):
     json_schema: dict[str, Any] = {}
     #: A reader for layouts that can be extracted directly from PDF text.
     local_reader: InvoiceReader | None = None
+    #: True when Tower arrives this supplier's invoices by barcode. Every row then needs a
+    #: barcode, taken from the invoice or from lookups/<id>_barcodes.csv.
+    requires_barcodes: bool = False
 
     @abstractmethod
     def looks_like(self, text: str) -> bool:

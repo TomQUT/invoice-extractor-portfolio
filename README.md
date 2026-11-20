@@ -98,11 +98,28 @@ the CSV path. The exit code is non-zero if any invoice was not converted.
 | Unit prices: quantity × unit price = printed line total, within 1 cent | FAIL | yes |
 | Values found in PDF: every item code, barcode and quantity is on its line in the PDF text | FAIL | yes |
 | Required fields: invoice number, date, and description/qty/cost on every row | FAIL | yes |
+| Barcodes for Tower: every row has a barcode, for suppliers Tower arrives by barcode | FAIL | yes |
 | Barcode check digits (EAN-8, UPC-A, EAN-13, GTIN-14) | WARN | no |
 | Duplicate lines (same code + qty + cost on adjacent rows) | WARN | no |
 | Invoice type: the PDF looks like the selected supplier | WARN | no |
 | Supplier notes (e.g. a remark that the outer size differs) | WARN | no |
 | Lines not supplied (zero quantity, left out of the CSV) | WARN | no |
+
+## Barcode lookups (suppliers that print no barcodes)
+
+Coca-Cola invoices print only Coke's own **Material No.**, but Tower arrives Coca-Cola by
+**barcode**. The app fills the Barcode column from `lookups/coke_barcodes.csv`:
+
+```
+Supplier Code,Barcode,Description,Tower Item,Note
+953320,9300675079464,600 PET X24 COCA-COLA ZERO SUGAR,COKE NO SUGAR (THE NEW ZERO) 600ML,
+```
+
+If an invoice contains a product that isn't in the lookup yet, the **Barcodes for Tower** check
+FAILs and lists it, so the CSV is never sent to Tower with blank barcodes. Add the product's
+single-can/bottle barcode (from Tower's Supplier Stock Listing or by scanning it) and convert
+again. Lookup files are store-specific and git-ignored, so copy them to each computer. See
+[lookups/README.md](lookups/README.md).
 
 ## Web app
 

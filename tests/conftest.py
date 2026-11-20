@@ -53,3 +53,11 @@ def distributors_raw(distributors_answer: dict[str, Any]) -> RawInvoice:
 @pytest.fixture
 def fake_pdf_bytes() -> bytes:
     return FAKE_PDF.read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def isolated_lookup_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """Point barcode lookups at an empty folder so a real lookups/ file never affects tests."""
+    folder = tmp_path_factory.mktemp("lookups")
+    monkeypatch.setenv("INVOICE_LOOKUP_DIR", str(folder))
+    return folder

@@ -130,6 +130,9 @@ class CokeProfile(InvoiceProfile):
     id = "coke"
     display_name = "Coca-Cola Europacific Partners"
     local_reader = CokeReader()
+    # Coke invoices print only Material Numbers, and Tower arrives Coca-Cola by barcode, so the
+    # barcodes come from lookups/coke_barcodes.csv.
+    requires_barcodes = True
 
     def looks_like(self, text: str) -> bool:
         normalized = " ".join(text.casefold().split())

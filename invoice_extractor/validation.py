@@ -33,6 +33,7 @@ CHECK_INVOICE_TYPE = "Invoice type"
 CHECK_NOTES = "Supplier notes"
 CHECK_UNSHIPPED = "Lines not supplied"
 CHECK_CONVERSION = "Convert lines"
+CHECK_BARCODES_PRESENT = "Barcodes for Tower"
 CHECK_UNIT_PRICES = "Unit prices match line totals"
 
 
@@ -271,14 +272,24 @@ def is_valid_gtin(barcode: str) -> bool:
     return int(barcode[-1]) == expected
 
 
-def check_barcodes(raw: RawInvoice) -> ValidationResult:
-    """Every non-blank barcode must have a valid check digit."""
-    invalid: list[str] = []
+def check_barcodes(raw: RawInvoice, rows: list[TowerRow] | None = None) -> ValidationResult:
+    """Every non-blank barcode must have a valid check digit.
+
+    Covers barcodes printed on the invoice and barcodes filled in from a lookup file.
+    """
+    barcodes_to_check: list[tuple[str, str]] = []
     for line in raw.lines:
-        if is_blank(line.barcode):
+        barcodes_to_check.append((line.barcode, line.description))
+    for row in rows or []:
+        barcodes_to_check.append((row.barcode, row.description))
+
+    invalid: list[str] = []
+    for barcode, description in barcodes_to_check:
+        if is_blank(barcode) or is_valid_gtin(barcode):
             continue
-        if not is_valid_gtin(line.barcode):
-            invalid.append(f"{line.barcode} ({line.description})")
+        detail = f"{barcode} ({description})"
+        if detail not in invalid:
+            invalid.append(detail)
 
     if invalid:
         return ValidationResult(
@@ -288,6 +299,30 @@ def check_barcodes(raw: RawInvoice) -> ValidationResult:
             tuple(invalid),
         )
     return ValidationResult(CHECK_BARCODES, Status.PASS, "All barcodes are valid.")
+
+
+def check_barcodes_present(rows: list[TowerRow], profile: InvoiceProfile) -> ValidationResult:
+    """When Tower arrives this supplier by barcode, every row must have one."""
+    if not profile.requires_barcodes:
+        return ValidationResult(
+            CHECK_BARCODES_PRESENT, Status.PASS, "Tower does not need barcodes for this supplier."
+        )
+
+    missing: list[str] = []
+    for row in rows:
+        if is_blank(row.barcode):
+            missing.append(f"{row.item_code}  {row.description}")
+
+    if missing:
+        lookup_file = f"lookups/{profile.id}_barcodes.csv"
+        return ValidationResult(
+            CHECK_BARCODES_PRESENT,
+            Status.FAIL,
+            f"Tower needs a barcode for every {profile.display_name} item. Add these supplier "
+            f"codes and barcodes to {lookup_file}, then convert again.",
+            tuple(missing),
+        )
+    return ValidationResult(CHECK_BARCODES_PRESENT, Status.PASS, "Every row has a barcode.")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -434,7 +469,8 @@ def run_all_checks(
         check_totals(raw, profile),
         check_unit_prices(raw),
         check_values_in_text(raw, pdf_text),
-        check_barcodes(raw),
+        check_barcodes(raw, rows),
+        check_barcodes_present(rows, profile),
         check_required_fields(raw, rows),
         check_duplicate_rows(rows),
         check_invoice_type(profile, pdf_text),

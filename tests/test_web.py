@@ -119,7 +119,28 @@ def unexpected_api_call() -> None:
     raise AssertionError("Local invoice readers do not use DeepSeek")
 
 
-def test_coke_web_upload_uses_local_reader() -> None:
+FAKE_COKE_LOOKUP = (
+    "Supplier Code,Barcode,Description\r\n"
+    "001201,2000000000015,600 PET X24 FAKE COLA\r\n"
+    "001202,2000000000022,375 CAN IB24 FAKE WATER\r\n"
+    "001203,2000000000039,375 CAN 2X10 FAKE GINGER ZERO SUGAR\r\n"
+)
+
+
+def test_coke_upload_without_barcodes_is_blocked() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    response = upload(client, [(pdf_from_layout_fixture("coke"), "coke.pdf")], invoice_type="coke")
+    card = response.get_json()["invoices"][0]
+    statuses = {check["name"]: check for check in card["checks"]}
+
+    assert card["blocked"] is True
+    assert statuses["Barcodes for Tower"]["status"] == "FAIL"
+    assert "lookups/coke_barcodes.csv" in statuses["Barcodes for Tower"]["message"]
+    assert len(statuses["Barcodes for Tower"]["details"]) == 3
+
+
+def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
+    (isolated_lookup_dir / "coke_barcodes.csv").write_text(FAKE_COKE_LOOKUP, encoding="utf-8")
     client = create_app(reader_factory=unexpected_api_call).test_client()
 
     response = upload(client, [(pdf_from_layout_fixture("coke"), "coke.pdf")], invoice_type="coke")
@@ -130,16 +151,18 @@ def test_coke_web_upload_uses_local_reader() -> None:
     assert card["totals"] == {"ex_gst": "$136.79", "gst": "$11.28", "inc_gst": "$148.07"}
     assert card["charges"] == []
     assert [row[2:] for row in card["rows"]] == [
-        ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", ""],
-        ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", ""],
-        ["001203", "375 CAN 2X10 FAKE GINGER ZERO SUGAR", "20", "2.1973", "", ""],
+        ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", "2000000000015"],
+        ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", "2000000000022"],
+        ["001203", "375 CAN 2X10 FAKE GINGER ZERO SUGAR", "20", "2.1973", "", "2000000000039"],
     ]
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="9900000400.csv"' in download.headers["Content-Disposition"]
-    assert b"08/04/2026,9900000400,001203,375 CAN 2X10 FAKE GINGER ZERO SUGAR,20,2.1973,,\r\n" in (
-        download.data
+    expected_line = (
+        b"08/04/2026,9900000400,001203,375 CAN 2X10 FAKE GINGER ZERO SUGAR,20,2.1973,,"
+        b"2000000000039\r\n"
     )
+    assert expected_line in download.data
 
 
 def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
