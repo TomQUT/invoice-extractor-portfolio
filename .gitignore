@@ -5,8 +5,6 @@
 *.xlsx
 invoices/*
 output/*
-!invoices/.gitkeep
-!output/.gitkeep
 lookups/*
 !lookups/README.md
 # Barcode lookups are store data. They are committed only because this repo is PRIVATE.
@@ -26,3 +24,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# --- Local deployment: saved CSV history and server logs ---
+data/
+logs/

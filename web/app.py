@@ -1,17 +1,16 @@
 """Small Flask web app: pick the invoice type, drop PDFs, preview, download the Tower CSV.
 
-Uploaded PDFs are processed in memory and never written to disk. Converted CSVs are kept in a
-small in-memory cache so the "Download" button can fetch them. There is no login: run it on a
-trusted network only.
+Uploaded PDFs are processed in memory and never written to disk. Converted CSVs are saved in a
+SQLite file (data/invoices.db by default) so downloads and the history list survive a restart.
+There is no login: run it on a trusted network only.
 
-Run from the project folder:  python -m web.app
+Run from the project folder:  python -m web.app      (development server)
+                              python -m web.serve    (production server, see deploy/)
 """
 
 from __future__ import annotations
 
 import os
-import secrets
-from collections import OrderedDict
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -27,12 +26,15 @@ from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
 from invoice_extractor.tower_csv import TOWER_COLUMNS, format_money, row_to_fields, tower_csv_bytes
+from web.storage import CsvStore
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5000
+DEFAULT_DATABASE_PATH = PROJECT_DIR / "data" / "invoices.db"
+DEFAULT_KEEP_DAYS = 365  # converted CSVs older than this are deleted when the app starts
+HISTORY_LIMIT = 50  # how many past conversions the page lists
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB for a whole batch
-MAX_CACHED_CSVS = 100  # oldest downloads are forgotten after this many conversions
 PDF_MAGIC_BYTES = b"%PDF"
 PDF_SUFFIX = ".pdf"
 UPLOAD_FIELD = "files"
@@ -47,24 +49,18 @@ SUPPLIER_LOGOS = {
 ReaderFactory = Callable[[], InvoiceReader]
 
 
-class CsvCache:
-    """Bounded in-memory store of finished CSVs, keyed by a random token."""
+def database_path_from_environment() -> Path:
+    """DATABASE_PATH in .env overrides the default data/invoices.db (relative to the project)."""
+    configured = os.environ.get("DATABASE_PATH")
+    if not configured:
+        return DEFAULT_DATABASE_PATH
+    path = Path(configured)
+    return path if path.is_absolute() else PROJECT_DIR / path
 
-    def __init__(self, max_items: int = MAX_CACHED_CSVS) -> None:
-        self.max_items = max_items
-        self.items: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
 
-    def add(self, filename: str, content: bytes) -> str:
-        """Store a CSV and return its download token."""
-        token = secrets.token_urlsafe(16)
-        self.items[token] = (filename, content)
-        while len(self.items) > self.max_items:
-            self.items.popitem(last=False)
-        return token
-
-    def get(self, token: str) -> tuple[str, bytes] | None:
-        """Return (filename, content) or None if unknown/expired."""
-        return self.items.get(token)
+def keep_days_from_environment() -> int:
+    """KEEP_DAYS in .env: how long converted CSVs are kept (default 365)."""
+    return int(os.environ.get("KEEP_DAYS", str(DEFAULT_KEEP_DAYS)))
 
 
 def default_reader_factory() -> InvoiceReader:
@@ -120,13 +116,22 @@ def invoice_totals(raw: RawInvoice, profile: InvoiceProfile) -> dict[str, str | 
 
 
 def result_card(
-    result: ConversionResult, profile: InvoiceProfile, csv_cache: CsvCache
+    result: ConversionResult, profile: InvoiceProfile, csv_store: CsvStore
 ) -> dict[str, Any]:
     """Everything the page needs to draw one invoice card."""
     blocked = result.has_blocking_failure or not result.rows
+    totals = invoice_totals(result.raw, profile)
     download_url = None
     if not blocked:
-        token = csv_cache.add(result.csv_filename, tower_csv_bytes(result.rows))
+        token = csv_store.add(
+            result.csv_filename,
+            tower_csv_bytes(result.rows),
+            supplier=profile.display_name,
+            source_name=result.source_name,
+            invoice_number=result.raw.invoice_number,
+            invoice_date=result.raw.invoice_date,
+            total_inc_gst=totals["inc_gst"],
+        )
         download_url = f"/download/{token}"
 
     checks: list[dict[str, Any]] = []
@@ -152,7 +157,7 @@ def result_card(
         "invoice_number": result.raw.invoice_number,
         "invoice_date": result.raw.invoice_date,
         "document_type": result.raw.document_type,
-        "totals": invoice_totals(result.raw, profile),
+        "totals": totals,
         "charges": [
             {
                 "description": charge.description,
@@ -170,12 +175,15 @@ def result_card(
     }
 
 
-def create_app(reader_factory: ReaderFactory | None = None) -> Flask:
+def create_app(
+    reader_factory: ReaderFactory | None = None, database_path: Path | None = None
+) -> Flask:
     """Application factory. Tests pass a fake reader_factory so no API calls are made."""
     load_dotenv(PROJECT_DIR / ".env")
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
-    csv_cache = CsvCache()
+    csv_store = CsvStore(database_path or database_path_from_environment())
+    csv_store.prune(keep_days_from_environment())
     make_reader = reader_factory or default_reader_factory
 
     @app.get("/")
@@ -217,16 +225,34 @@ def create_app(reader_factory: ReaderFactory | None = None) -> Flask:
             except InvoiceExtractorError as error:
                 cards.append(error_card(filename, str(error)))
                 continue
-            cards.append(result_card(result, profile, csv_cache))
+            cards.append(result_card(result, profile, csv_store))
 
         return jsonify({"invoices": cards})
 
+    @app.get("/history")
+    def history() -> Response:
+        entries = []
+        for item in csv_store.recent(HISTORY_LIMIT):
+            entries.append(
+                {
+                    "created_at": item.created_at,
+                    "supplier": item.supplier,
+                    "source_name": item.source_name,
+                    "invoice_number": item.invoice_number,
+                    "invoice_date": item.invoice_date,
+                    "total_inc_gst": item.total_inc_gst,
+                    "csv_filename": item.filename,
+                    "download_url": f"/download/{item.token}",
+                }
+            )
+        return jsonify({"history": entries})
+
     @app.get("/download/<token>")
     def download(token: str) -> Response:
-        cached = csv_cache.get(token)
-        if cached is None:
+        stored = csv_store.get(token)
+        if stored is None:
             abort(404)
-        filename, content = cached
+        filename, content = stored
         return Response(
             content,
             mimetype="text/csv",

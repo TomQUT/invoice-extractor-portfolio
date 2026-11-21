@@ -1,3 +1,6 @@
 # The golden CSV is compared byte-for-byte (CRLF line endings). Never let git rewrite it.
 tests/golden/*.csv -text
 *.pdf binary
+# Windows scripts need CRLF line endings to run reliably.
+*.bat text eol=crlf
+*.ps1 text eol=crlf

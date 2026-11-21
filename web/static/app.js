@@ -3,6 +3,9 @@ const drop = document.getElementById("drop");
 const fileInput = document.getElementById("file-input");
 const statusLine = document.getElementById("status");
 const results = document.getElementById("results");
+const historySection = document.getElementById("history");
+const historyList = document.getElementById("history-list");
+const HISTORY_COLUMNS = ["Converted", "Supplier", "Invoice number", "Invoice date", "Total incl. GST", "File", "CSV"];
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -131,6 +134,55 @@ function renderCard(invoice) {
   return card;
 }
 
+function formatConvertedAt(isoText) {
+  const date = new Date(isoText);
+  return Number.isNaN(date.getTime()) ? isoText : date.toLocaleString();
+}
+
+function renderHistory(entries) {
+  const wrap = element("div", "table-wrap");
+  const table = element("table");
+  table.setAttribute("aria-label", "Recent invoices");
+  const head = table.createTHead().insertRow();
+  for (const column of HISTORY_COLUMNS) {
+    const cell = element("th", column === "Total incl. GST" ? "num" : null, column);
+    cell.scope = "col";
+    head.appendChild(cell);
+  }
+  const body = table.createTBody();
+  for (const entry of entries) {
+    const row = body.insertRow();
+    row.append(
+      element("td", null, formatConvertedAt(entry.created_at)),
+      element("td", null, entry.supplier),
+      element("td", null, entry.invoice_number || "—"),
+      element("td", null, entry.invoice_date || "—"),
+      element("td", "num", entry.total_inc_gst || "—"),
+      element("td", null, entry.source_name)
+    );
+    const linkCell = element("td");
+    const link = element("a", null, "Download");
+    link.href = entry.download_url;
+    link.setAttribute("aria-label", `Download ${entry.csv_filename}`);
+    linkCell.appendChild(link);
+    row.appendChild(linkCell);
+  }
+  wrap.appendChild(table);
+  return wrap;
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch("/history");
+    if (!response.ok) { return; }
+    const data = await response.json();
+    historySection.hidden = data.history.length === 0;
+    historyList.replaceChildren(renderHistory(data.history));
+  } catch (error) {
+    // History is a convenience; the upload flow works without it.
+  }
+}
+
 async function upload(files) {
   if (drop.disabled || !files.length) { return; }
   const supplier = document.querySelector('input[name="invoice_type"]:checked');
@@ -155,6 +207,7 @@ async function upload(files) {
     for (const invoice of data.invoices) { cards.appendChild(renderCard(invoice)); }
     results.prepend(cards);
     statusLine.textContent = "Upload complete.";
+    loadHistory();
   } catch (error) {
     statusLine.textContent = "Could not process the upload. Try again.";
   } finally {
@@ -175,3 +228,4 @@ drop.addEventListener("drop", event => {
   upload(event.dataTransfer.files);
 });
 fileInput.addEventListener("change", () => upload(fileInput.files));
+loadHistory();

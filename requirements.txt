@@ -2,3 +2,4 @@ pdfplumber>=0.11
 openai>=1.40
 python-dotenv>=1.0
 flask>=3.0
+waitress>=3.0

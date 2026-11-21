@@ -16,7 +16,7 @@ from decimal import Decimal
 import pytest
 
 from invoice_extractor.models import COMMON_HEADER_KEYS, COMMON_LINE_KEYS, RawInvoice
-from invoice_extractor.pipeline import convert, write_result_csv
+from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import PROFILES, get_profile
 from invoice_extractor.tower_csv import (
     TOWER_COLUMNS,
@@ -68,13 +68,11 @@ QUANTITY_PATTERN = re.compile(r"^-?\d+(\.\d+)?$")
 # Golden file ----------------------------------------------------------------------------------
 
 
-def test_golden_file_byte_for_byte(tmp_path) -> None:
+def test_golden_file_byte_for_byte() -> None:
     reader = FakeReader(load_llm_fixture("distributors"))
     result = convert(FAKE_PDF, get_profile("distributors"), reader)
-    output_path = write_result_csv(result, tmp_path)
-
-    assert output_path.name == "9900123.csv"
-    assert output_path.read_bytes() == GOLDEN_CSV.read_bytes()
+    assert result.csv_filename == "9900123.csv"
+    assert tower_csv_bytes(result.rows) == GOLDEN_CSV.read_bytes()
 
 
 def test_golden_file_itself_is_well_formed() -> None:

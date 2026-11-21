@@ -1,7 +1,7 @@
 """Checks run before a CSV is written. Each returns one ValidationResult.
 
-FAIL stops the CSV from being written (the CLI's --force overrides). WARN is shown to the user
-but does not block. Nothing here is supplier-specific: anything a supplier does differently is
+FAIL disables the CSV download in the web app. WARN is shown to the user but does not
+block. Nothing here is supplier-specific: anything a supplier does differently is
 asked of the profile.
 """
 

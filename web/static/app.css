@@ -141,6 +141,12 @@ a.primary:hover { background: #104a36; }
 .primary:disabled { opacity: .55; cursor: not-allowed; }
 .blocked-note { color: var(--error); font-size: .8125rem; }
 
+.history { margin-top: 32px; }
+.history h2 { margin: 0 0 4px; font-size: 1.125rem; }
+.history-note { margin: 0 0 10px; color: var(--muted); font-size: .875rem; }
+.history .table-wrap { background: var(--surface); }
+.history a { color: var(--accent); font-weight: 650; }
+
 @media (max-width: 480px) {
   main { padding-top: 22px; }
   h1 { margin-bottom: 18px; }

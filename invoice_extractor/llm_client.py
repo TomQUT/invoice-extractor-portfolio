@@ -146,7 +146,7 @@ class DeepSeekClient:
     def __init__(self, settings: LLMSettings, openai_client: Any | None = None) -> None:
         self.settings = settings
         if openai_client is None:
-            # Imported lazily so tests and --text-only runs work without network setup.
+            # Imported lazily so tests and local-reader invoices work without network setup.
             from openai import OpenAI
 
             openai_client = OpenAI(
