@@ -43,23 +43,29 @@ Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barc
 - `RRP` is blank when the supplier prints none (Coca-Cola), and always blank for Campbells, so
   Tower keeps your own sell price. Distributors invoices fill it from the invoice.
 - `Barcode` is text, never reformatted.
-- One file per invoice: `output/<invoice_number>.csv`.
+- One file per invoice, named `<invoice_number>.csv`.
 
 This format is enforced by `invoice_extractor/tower_csv.py` (the only module that writes CSV),
 a golden-file test (`tests/golden/tower_expected.csv`, byte-for-byte), a test that fails if
 `TOWER_COLUMNS` or `TowerRow` change, and a contract test that runs every registered profile
 through the same format checks. **Do not change it.**
 
-## Setup
+## Installing it in the shop
 
-Python 3.10+ (tested on 3.12, WSL Ubuntu).
+**Follow the deployment guide (kept out of this copy).** It is a step-by-step guide for
+someone who has never programmed: install Python, download this project with GitHub Desktop,
+add the DeepSeek key, and double-click one file. Afterwards staff just open
+`http://<shop PC address>:5000` in a web browser on any computer in the store.
+
+## Developer setup
+
+Python 3.10+ (tested on 3.12, Windows and WSL Ubuntu).
 
 ```bash
-cd ~/invoice-extractor
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+.venv\Scripts\activate                  # Windows; on Linux/WSL: source .venv/bin/activate
 pip install -r requirements-dev.txt     # or requirements.txt if you don't need the tests
-cp .env.example .env                    # then put your key in .env
+copy .env.example .env                  # Linux/WSL: cp .env.example .env; then add your key
 ```
 
 `.env`:
@@ -71,27 +77,10 @@ DEEPSEEK_API_KEY=sk-...
 # DEEPSEEK_MAX_TOKENS=16384          raise if you get a "cut off" error on very long invoices
 ```
 
-## Command line
+## Checks
 
-```bash
-python cli.py invoices/ --type distributors                 # every PDF in a folder
-python cli.py "invoices/Dist BrisInv 1234567.pdf" --type distributors
-```
-
-| Option | Meaning |
-|---|---|
-| `--type` | invoice type (required), e.g. `distributors` |
-| `-o, --output` | output folder (default `output/`) |
-| `--text-only` | just print the PDF text; no DeepSeek call (useful when adding a profile) |
-| `--json` | also print the extracted invoice as JSON |
-| `--force` | write the CSV even if a check FAILs (only after checking the invoice by hand) |
-| `--thinking` | turn on DeepSeek thinking mode (slower, for difficult layouts) |
-| `--max-tokens` | override the output token limit |
-
-For each invoice the CLI prints every check as `PASS` / `WARN` / `FAIL`, the first 10 rows and
-the CSV path. The exit code is non-zero if any invoice was not converted.
-
-### Checks
+Every invoice is checked before its CSV can be downloaded. Problems are shown on the invoice
+card; a FAIL disables the **Download Tower CSV** button.
 
 | Check | Result when it fails | Blocks CSV? |
 |---|---|---|
@@ -126,23 +115,49 @@ up to date. See [lookups/README.md](lookups/README.md).
 
 ## Web app
 
+In the shop it is started automatically by the install in
+the deployment guide (kept out of this copy). For development:
+
 ```bash
-python -m web.app                       # http://127.0.0.1:5000
-HOST=0.0.0.0 python -m web.app          # reachable from other PCs on the store network
+python -m web.app                       # development server, http://127.0.0.1:5000
+python -m web.serve                     # production server (Waitress), same address
+python -m web.serve --host 0.0.0.0      # reachable from other PCs on the store network
 ```
 
 Pick the invoice type, drop one or more PDFs on the page, review each invoice card (header,
 checks, line table) and click **Download Tower CSV**. The button is disabled when a check FAILs.
 Uploaded PDFs are processed in memory and never saved to disk.
 
+Converted CSVs are saved in a SQLite file, `data/invoices.db`, and listed under **Recent
+invoices** on the page, so they can be downloaded again after a restart. CSVs older than
+`KEEP_DAYS` (default 365) are deleted when the app starts. Set `DATABASE_PATH` in `.env` to move
+the file. Back it up by copying `data/` while the app is stopped.
+
 > **Warning:** the web app has **no login**. Anyone who can reach the port can use it (and
 > your DeepSeek credit). Only run it on a trusted network, such as the shop LAN, and never
 > expose it to the internet.
 
+### What the Windows install does
+
+`deploy\Install.bat` (run as administrator) calls `deploy\install-windows.ps1 -MakeNetworkPrivate`,
+which:
+
+- creates `.venv` and installs `requirements.txt` on the first run, and `.env` from
+  `.env.example` if it is missing;
+- registers a scheduled task, **Invoice Extractor**, that runs
+  `python -m web.serve --host 0.0.0.0` as SYSTEM when Windows boots (before anyone logs in) and
+  restarts it if it crashes;
+- adds a firewall rule allowing TCP 5000 **only from the local subnet**, on Private/Domain
+  networks, and switches a Public network to Private so the rule applies.
+
+`deploy\Restart.bat` installs any new packages and restarts the task (use it after an update or
+a `.env` change). `deploy\Uninstall.bat` removes the task and the firewall rule; it leaves
+`data/`, `logs/` and the network setting alone. Logs go to `logs/server.log`.
+
 ## Importing into Tower
 
 1. In Tower Retailer go to **Stock → Invoice Arrivals → Open Invoice**.
-2. Choose the CSV from `output/` (or your Downloads folder if you used the web app).
+2. Choose the CSV you downloaded from the web app (usually in your **Downloads** folder).
 3. **First time for each supplier only**, set up the import template:
    - Date format **DD/MM/YYYY**
    - **1** header line
@@ -154,9 +169,8 @@ Uploaded PDFs are processed in memory and never saved to disk.
 
 ## Adding a new invoice type
 
-1. Collect a few real PDFs from the supplier. Run
-   `python cli.py their.pdf --type distributors --text-only` to see the layout text (the type
-   doesn't matter with `--text-only`).
+1. Collect a few real PDFs from the supplier and print the layout text the readers see:
+   `python -c "from invoice_extractor.pdf_text import extract_text; print(extract_text('their.pdf').joined())"`
 2. Write your findings in `docs/<supplier>-layout.md` (structure only, no real data).
 3. Create `invoice_extractor/profiles/<supplier>.py` with a subclass of `InvoiceProfile`:
    - `id`, `display_name`
@@ -174,7 +188,8 @@ Uploaded PDFs are processed in memory and never saved to disk.
    `tests/fixtures/fake_<id>_text.txt` for a local reader so the contract test covers it.
 6. Run `pytest` and `ruff check .`. The frozen-format tests must still pass unchanged.
 
-No other file needs to change: the CLI `--type` choices and the web dropdown read the registry.
+No other file needs to change: the web page's supplier choices read the registry. Add a logo
+for it to `web/static/suppliers/` and `SUPPLIER_LOGOS` in `web/app.py` if you like.
 
 ## Development
 
@@ -198,8 +213,9 @@ invoice_extractor/
   pipeline.py         convert(pdf, profile, reader) -> ConversionResult
   errors.py           NoTextError, LLMError, ValidationFailed, ...
   profiles/           supplier profiles and the PROFILES registry
-cli.py                command line
-web/                  Flask app + single HTML page
+web/                  Flask app + single HTML page, SQLite CSV store, Waitress server
+deploy/               Windows Install/Restart/Uninstall .bat files and the scripts they run
+lookups/              supplier code -> barcode files (store data; repo is private)
 tests/                pytest suite, fake fixture generator, golden CSV
 docs/                 supplier layout notes
 ```
@@ -210,7 +226,9 @@ docs/                 supplier layout notes
   supplier and customer names, addresses and prices. Coca-Cola and Campbell's invoices are
   processed locally.
 - Real invoices, CSVs, spreadsheets and `.env` are git-ignored (`*.pdf`, `*.csv`, `*.xlsx`,
-  `invoices/*`, `output/*`, `.env`). The only PDF and CSV in the repo are the **fake** test
+  `.env`). The only PDF and CSV in the repo are the **fake** test
   fixture and the golden file, both made of invented data.
-- The web app keeps uploads in memory only. Converted CSVs are held in memory (last 100) so
-  they can be downloaded, and are lost when the app stops.
+- The web app keeps uploads in memory only; PDFs are never saved. Converted CSVs (item codes,
+  descriptions, quantities and costs) and each invoice's number, date, total and file name are
+  saved in `data/invoices.db` on the PC running the app, for `KEEP_DAYS` days. `data/` and
+  `logs/` are git-ignored.

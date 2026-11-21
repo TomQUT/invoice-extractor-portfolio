@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 class InvoiceProfile(ABC):
     """Abstract base class for one supplier's invoice layout."""
 
-    #: Short id used on the command line (``--type``) and in the web dropdown value.
+    #: Short id used as the web page's supplier choice value and in lookup file names.
     id: str = ""
     #: Human-readable name shown in the web dropdown.
     display_name: str = ""

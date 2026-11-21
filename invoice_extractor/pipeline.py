@@ -1,4 +1,4 @@
-"""Wires the steps together: PDF -> text -> LLM JSON -> profile -> TowerRows -> checks -> CSV."""
+"""Wires the steps together: PDF -> text -> LLM JSON -> profile -> TowerRows -> checks."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from invoice_extractor.llm_client import InvoiceReader
 from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pdf_text import PdfSource, extract_text
 from invoice_extractor.profiles.base import InvoiceProfile
-from invoice_extractor.tower_csv import TOWER_ENCODING, TowerRow, write_tower_csv
+from invoice_extractor.tower_csv import TowerRow
 from invoice_extractor.validation import conversion_failed, run_all_checks
 
 DEFAULT_SOURCE_NAME = "invoice.pdf"
@@ -73,24 +73,3 @@ def convert(
             source_name = Path(pdf).name
     pdf_text = extract_text(pdf).joined()
     return convert_text(pdf_text, profile, reader, source_name)
-
-
-def write_result_csv(result: ConversionResult, output_dir: Path, force: bool = False) -> Path:
-    """Write ``output_dir/<invoice_number>.csv``.
-
-    Raises ValidationFailed if any check FAILed, unless ``force`` is True.
-    """
-    if result.has_blocking_failure and not force:
-        failed_names = ", ".join(check.name for check in result.failed_checks)
-        raise ValidationFailed(
-            f"CSV not written for {result.source_name}: failed check(s): {failed_names}. "
-            "Fix the problem, or use --force if you have checked the invoice by hand."
-        )
-    if not result.rows:
-        raise ValidationFailed(f"CSV not written for {result.source_name}: no stock lines found.")
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / result.csv_filename
-    with output_path.open("w", encoding=TOWER_ENCODING, newline="") as stream:
-        write_tower_csv(result.rows, stream)
-    return output_path

@@ -167,13 +167,13 @@ class ValidationResult:
 
     @property
     def blocks_csv(self) -> bool:
-        """A FAIL stops the CSV from being written (unless forced)."""
+        """A FAIL stops the CSV from being offered for download."""
         return self.status is Status.FAIL
 
 
 @dataclass
 class ConversionResult:
-    """Everything the CLI and web app need to show and save one converted invoice."""
+    """Everything the web app needs to show and save one converted invoice."""
 
     source_name: str
     profile_id: str

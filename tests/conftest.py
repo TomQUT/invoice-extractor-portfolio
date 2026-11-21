@@ -61,3 +61,11 @@ def isolated_lookup_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: p
     folder = tmp_path_factory.mktemp("lookups")
     monkeypatch.setenv("INVOICE_LOOKUP_DIR", str(folder))
     return folder
+
+
+@pytest.fixture(autouse=True)
+def isolated_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Every test gets its own SQLite file, so tests never touch data/invoices.db."""
+    database = tmp_path / "invoices.db"
+    monkeypatch.setenv("DATABASE_PATH", str(database))
+    return database

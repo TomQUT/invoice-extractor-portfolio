@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 
-from invoice_extractor.errors import NoTextError, ValidationFailed
+from invoice_extractor.errors import NoTextError
 from invoice_extractor.models import Status
-from invoice_extractor.pipeline import convert, write_result_csv
+from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import get_profile
+from invoice_extractor.tower_csv import tower_csv_bytes
 from invoice_extractor.validation import CHECK_CONVERSION, CHECK_TOTALS
 from tests.conftest import FAKE_PDF, GOLDEN_CSV, FakeReader
 
@@ -23,7 +24,7 @@ def status_of(result, check_name: str) -> Status:
     raise AssertionError(f"check {check_name} not run")
 
 
-def test_end_to_end_from_path(distributors_answer: dict[str, Any], tmp_path) -> None:
+def test_end_to_end_from_path(distributors_answer: dict[str, Any]) -> None:
     reader = FakeReader(distributors_answer)
     result = convert(FAKE_PDF, PROFILE, reader)
 
@@ -31,7 +32,7 @@ def test_end_to_end_from_path(distributors_answer: dict[str, Any], tmp_path) -> 
     assert "===== PAGE 2 =====" in reader.received_texts[0]
     assert len(result.rows) == 8
     assert not result.has_blocking_failure
-    assert write_result_csv(result, tmp_path).read_bytes() == GOLDEN_CSV.read_bytes()
+    assert tower_csv_bytes(result.rows) == GOLDEN_CSV.read_bytes()
 
 
 def test_end_to_end_from_bytes(distributors_answer: dict[str, Any], fake_pdf_bytes: bytes) -> None:
@@ -40,20 +41,13 @@ def test_end_to_end_from_bytes(distributors_answer: dict[str, Any], fake_pdf_byt
     assert len(result.rows) == 8
 
 
-def test_totals_failure_blocks_csv(distributors_answer: dict[str, Any], tmp_path) -> None:
+def test_totals_failure_blocks_csv(distributors_answer: dict[str, Any]) -> None:
     distributors_answer["lines"].pop(0)  # LLM "missed" a line
     result = convert(FAKE_PDF, PROFILE, FakeReader(distributors_answer))
 
     assert status_of(result, CHECK_TOTALS) is Status.FAIL
-    with pytest.raises(ValidationFailed, match="Totals match invoice"):
-        write_result_csv(result, tmp_path)
-    assert not (tmp_path / "9900123.csv").exists()
-
-
-def test_force_writes_despite_failure(distributors_answer: dict[str, Any], tmp_path) -> None:
-    distributors_answer["lines"].pop(0)
-    result = convert(FAKE_PDF, PROFILE, FakeReader(distributors_answer))
-    assert write_result_csv(result, tmp_path, force=True).exists()
+    assert result.has_blocking_failure
+    assert CHECK_TOTALS in [check.name for check in result.failed_checks]
 
 
 def test_mapping_error_becomes_a_failed_check(distributors_answer: dict[str, Any]) -> None:

@@ -100,6 +100,39 @@ def test_unknown_download_token_is_404(client) -> None:
     assert client.get("/download/does-not-exist").status_code == 404
 
 
+def test_download_and_history_survive_restart(
+    distributors_answer: dict[str, Any], fake_pdf_bytes: bytes
+) -> None:
+    first = create_app(reader_factory=lambda: FakeReader(distributors_answer)).test_client()
+    card = upload(first, [(fake_pdf_bytes, "invoice.pdf")]).get_json()["invoices"][0]
+
+    restarted = create_app(reader_factory=lambda: FakeReader(distributors_answer)).test_client()
+    download = restarted.get(card["download_url"])
+    assert download.status_code == 200
+    assert download.data == GOLDEN_CSV.read_bytes()
+
+    history = restarted.get("/history").get_json()["history"]
+    assert len(history) == 1
+    assert history[0]["invoice_number"] == "9900123"
+    assert history[0]["supplier"] == card["supplier"]
+    assert history[0]["total_inc_gst"] == "$249.59"
+    assert history[0]["source_name"] == "invoice.pdf"
+    assert history[0]["download_url"] == card["download_url"]
+
+
+def test_blocked_invoice_is_not_saved(distributors_answer: dict[str, Any], fake_pdf_bytes) -> None:
+    distributors_answer["total_inc_gst"] = "999.99"
+    distributors_answer["non_taxable_amount"] = ""
+    client = create_app(reader_factory=lambda: FakeReader(distributors_answer)).test_client()
+    upload(client, [(fake_pdf_bytes, "invoice.pdf")])
+    assert client.get("/history").get_json()["history"] == []
+
+
+def test_page_has_history_section(client) -> None:
+    page = client.get("/").get_data(as_text=True)
+    assert 'id="history"' in page
+
+
 def pdf_from_layout_fixture(profile_id: str) -> bytes:
     invoice = (FIXTURES_DIR / f"fake_{profile_id}_text.txt").read_text(encoding="utf-8")
     pdf = io.BytesIO()
