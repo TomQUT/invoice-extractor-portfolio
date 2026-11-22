@@ -5,7 +5,7 @@ SQLite file (data/invoices.db by default) so downloads and the history list surv
 There is no login: run it on a trusted network only.
 
 Run from the project folder:  python -m web.app      (development server)
-                              python -m web.serve    (production server, see deploy/)
+                              python -m web.serve    (production server, Waitress)
 """
 
 from __future__ import annotations

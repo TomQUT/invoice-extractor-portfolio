@@ -52,9 +52,7 @@ through the same format checks. **Do not change it.**
 
 ## Installing it in the shop
 
-**Follow the deployment guide (kept out of this copy).** It is a step-by-step guide for
-someone who has never programmed: install Python, download this project with GitHub Desktop,
-add the DeepSeek key, and double-click one file. Afterwards staff just open
+The shop install is moving to Docker + Portainer (guide to come). Staff open
 `http://<shop PC address>:5000` in a web browser on any computer in the store.
 
 ## Developer setup
@@ -115,8 +113,7 @@ up to date. See [lookups/README.md](lookups/README.md).
 
 ## Web app
 
-In the shop it is started automatically by the install in
-the deployment guide (kept out of this copy). For development:
+Run it from the project folder:
 
 ```bash
 python -m web.app                       # development server, http://127.0.0.1:5000
@@ -136,23 +133,6 @@ the file. Back it up by copying `data/` while the app is stopped.
 > **Warning:** the web app has **no login**. Anyone who can reach the port can use it (and
 > your DeepSeek credit). Only run it on a trusted network, such as the shop LAN, and never
 > expose it to the internet.
-
-### What the Windows install does
-
-`deploy\Install.bat` (run as administrator) calls `deploy\install-windows.ps1 -MakeNetworkPrivate`,
-which:
-
-- creates `.venv` and installs `requirements.txt` on the first run, and `.env` from
-  `.env.example` if it is missing;
-- registers a scheduled task, **Invoice Extractor**, that runs
-  `python -m web.serve --host 0.0.0.0` as SYSTEM when Windows boots (before anyone logs in) and
-  restarts it if it crashes;
-- adds a firewall rule allowing TCP 5000 **only from the local subnet**, on Private/Domain
-  networks, and switches a Public network to Private so the rule applies.
-
-`deploy\Restart.bat` installs any new packages and restarts the task (use it after an update or
-a `.env` change). `deploy\Uninstall.bat` removes the task and the firewall rule; it leaves
-`data/`, `logs/` and the network setting alone. Logs go to `logs/server.log`.
 
 ## Importing into Tower
 
@@ -214,7 +194,6 @@ invoice_extractor/
   errors.py           NoTextError, LLMError, ValidationFailed, ...
   profiles/           supplier profiles and the PROFILES registry
 web/                  Flask app + single HTML page, SQLite CSV store, Waitress server
-deploy/               Windows Install/Restart/Uninstall .bat files and the scripts they run
 lookups/              supplier code -> barcode files (store data; repo is private)
 tests/                pytest suite, fake fixture generator, golden CSV
 docs/                 supplier layout notes

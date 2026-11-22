@@ -4,8 +4,7 @@
     python -m web.serve --host 0.0.0.0     # every PC on the store network
 
 HOST and PORT in .env are used when --host / --port are not given. Requests and errors are
-written to logs/server.log (rotated) as well as the console. deploy/install-windows.ps1 runs
-this automatically when Windows starts.
+written to logs/server.log (rotated) as well as the console.
 """
 
 from __future__ import annotations
