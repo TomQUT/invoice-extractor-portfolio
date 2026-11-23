@@ -96,20 +96,27 @@ card; a FAIL disables the **Download Tower CSV** button.
 ## Barcode lookups (suppliers that print no barcodes)
 
 Coca-Cola and Campbells invoices print only the supplier's own code (Coke's **Material No.**,
-Campbells' **ITM NO.**), but Tower arrives them by **barcode**. The app fills the Barcode column
-from `lookups/coke_barcodes.csv` and `lookups/campbells_barcodes.csv`. The optional
-`Split Into` column turns a carton or cube into the single packs or cans Tower stocks:
+Campbells' **ITM NO.**), but Tower arrives them by **barcode**. The app keeps a barcode list per
+supplier in its SQLite database and fills the Barcode column from it. An optional **Split into**
+turns a carton or cube into the single packs or cans Tower stocks (a 200X20 carton = 10 packs).
 
-```
-Supplier Code,Barcode,Description,Tower Item,Note
-953320,9300675079464,600 PET X24 COCA-COLA ZERO SUGAR,COKE NO SUGAR (THE NEW ZERO) 600ML,
-```
+Edit the list in the app, never in a file:
 
-If an invoice contains a product that isn't in the lookup yet, the **Barcodes for Tower** check
-FAILs and lists it, so the CSV is never sent to Tower with blank barcodes. Add the product's
-single-can/bottle barcode (from Tower's Supplier Stock Listing or by scanning it) and convert
-again. The lookup files are committed (the repo is private), so `git pull` keeps every computer
-up to date. See [lookups/README.md](lookups/README.md).
+- **Barcodes page** (`/barcodes`, linked at the top of the app): search, add, change or delete
+  products. Scan the single item into the Barcode box; a scanner's Enter saves it. Mis-scans
+  (wrong check digit), carton codes (14 digits) and a barcode already used by another product
+  are refused with a reason. **Download as CSV** gives a copy for backups or for looking at in
+  Excel.
+- **On a blocked invoice:** if the **Barcodes for Tower** check FAILs, the card lists each product
+  without a barcode with a box to scan it into. Save them, click **Convert again**, and the CSV
+  is ready. The barcodes are kept for every later invoice.
+
+Item numbers are matched ignoring leading zeros (`1331` = `001331`), because Excel drops them.
+
+`lookups/coke_barcodes.csv` and `lookups/campbells_barcodes.csv` are the **starting lists**: the
+first time the app runs (on a new database), each is copied into the database. After that the
+database is the list that counts and the CSVs are not read again, so later edits to them have no
+effect. See [lookups/README.md](lookups/README.md).
 
 ## Web app
 
@@ -125,10 +132,12 @@ Pick the invoice type, drop one or more PDFs on the page, review each invoice ca
 checks, line table) and click **Download Tower CSV**. The button is disabled when a check FAILs.
 Uploaded PDFs are processed in memory and never saved to disk.
 
-Converted CSVs are saved in a SQLite file, `data/invoices.db`, and listed under **Recent
-invoices** on the page, so they can be downloaded again after a restart. CSVs older than
-`KEEP_DAYS` (default 365) are deleted when the app starts. Set `DATABASE_PATH` in `.env` to move
-the file. Back it up by copying `data/` while the app is stopped.
+Converted CSVs and the barcode lists are saved in a SQLite file, `data/invoices.db`. CSVs are
+listed under **Recent invoices** on the page, so they can be downloaded again after a restart;
+CSVs older than `KEEP_DAYS` (default 365) are deleted when the app starts. Barcodes are kept until
+someone deletes them. Set `DATABASE_PATH` in `.env` to move the file. **Back up `data/`** (copy
+it while the app is stopped): it holds the barcode lists you have built up. In Docker, keep
+`data/` on a volume so updates don't wipe it.
 
 > **Warning:** the web app has **no login**. Anyone who can reach the port can use it (and
 > your DeepSeek credit). Only run it on a trusted network, such as the shop LAN, and never
@@ -193,8 +202,8 @@ invoice_extractor/
   pipeline.py         convert(pdf, profile, reader) -> ConversionResult
   errors.py           NoTextError, LLMError, ValidationFailed, ...
   profiles/           supplier profiles and the PROFILES registry
-web/                  Flask app + single HTML page, SQLite CSV store, Waitress server
-lookups/              supplier code -> barcode files (store data; repo is private)
+web/                  Flask app (invoice page + Barcodes page), SQLite stores, Waitress server
+lookups/              starting barcode lists, copied into the database on first run
 tests/                pytest suite, fake fixture generator, golden CSV
 docs/                 supplier layout notes
 ```

@@ -9,6 +9,10 @@
 </head>
 <body>
 <main>
+  <nav class="page-nav" aria-label="Pages">
+    <a href="{{ url_for('index') }}" aria-current="page">Invoices</a>
+    <a href="{{ url_for('barcodes_page') }}">Barcodes</a>
+  </nav>
   <h1>Invoice to Tower CSV</h1>
 
   <fieldset class="suppliers">

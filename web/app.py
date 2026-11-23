@@ -1,8 +1,8 @@
 """Small Flask web app: pick the invoice type, drop PDFs, preview, download the Tower CSV.
 
-Uploaded PDFs are processed in memory and never written to disk. Converted CSVs are saved in a
-SQLite file (data/invoices.db by default) so downloads and the history list survive a restart.
-There is no login: run it on a trusted network only.
+Uploaded PDFs are processed in memory and never written to disk. Converted CSVs and the barcode
+lookups are saved in a SQLite file (data/invoices.db by default), so downloads, the history list
+and barcodes survive a restart. There is no login: run it on a trusted network only.
 
 Run from the project folder:  python -m web.app      (development server)
                               python -m web.serve    (production server, Waitress)
@@ -10,6 +10,8 @@ Run from the project folder:  python -m web.app      (development server)
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 from collections.abc import Callable
 from decimal import Decimal
@@ -19,6 +21,7 @@ from typing import Any
 from dotenv import load_dotenv
 from flask import Flask, Response, abort, jsonify, render_template, request
 
+from invoice_extractor.barcode_lookup import lookup_path
 from invoice_extractor.conversions import parse_optional_decimal
 from invoice_extractor.errors import InvoiceExtractorError, ValidationFailed
 from invoice_extractor.llm_client import DeepSeekClient, InvoiceReader, LLMSettings
@@ -26,6 +29,7 @@ from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
 from invoice_extractor.tower_csv import TOWER_COLUMNS, format_money, row_to_fields, tower_csv_bytes
+from web.barcode_store import BarcodeStore
 from web.storage import CsvStore
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
@@ -40,6 +44,15 @@ PDF_SUFFIX = ".pdf"
 UPLOAD_FIELD = "files"
 TYPE_FIELD = "invoice_type"
 HTTP_BAD_REQUEST = 400
+HTTP_NOT_FOUND = 404
+BARCODE_EXPORT_COLUMNS = (
+    "Supplier Code",
+    "Barcode",
+    "Split Into",
+    "Description",
+    "Tower Item",
+    "Note",
+)
 SUPPLIER_LOGOS = {
     "distributors": "suppliers/distributors.jpg",
     "coke": "suppliers/coke.png",
@@ -115,6 +128,56 @@ def invoice_totals(raw: RawInvoice, profile: InvoiceProfile) -> dict[str, str | 
     }
 
 
+def barcode_suppliers() -> list[InvoiceProfile]:
+    """Suppliers whose invoices need barcodes from the lookup (Tower arrives them by barcode)."""
+    return [profile for profile in PROFILES.values() if profile.requires_barcodes]
+
+
+def missing_barcodes(result: ConversionResult, profile: InvoiceProfile) -> list[dict[str, str]]:
+    """Products on this invoice that still need a barcode, once each, for the card's fix boxes."""
+    if not profile.requires_barcodes:
+        return []
+    seen: set[str] = set()
+    missing: list[dict[str, str]] = []
+    for row in result.rows:
+        if row.barcode.strip() or row.item_code in seen:
+            continue
+        seen.add(row.item_code)
+        missing.append({"supplier_code": row.item_code, "description": row.description})
+    return missing
+
+
+def seed_barcodes(store: BarcodeStore, logger: Any) -> None:
+    """First run: copy each supplier's lookups/<id>_barcodes.csv into the database."""
+    for profile in barcode_suppliers():
+        try:
+            copied = store.seed_from_csv(profile.id, lookup_path(profile.id))
+        except InvoiceExtractorError as error:
+            logger.warning("Could not load the %s barcode list: %s", profile.display_name, error)
+            continue
+        if copied is not None:
+            logger.info("Loaded %d %s barcodes from the CSV.", copied, profile.display_name)
+
+
+def barcode_export_csv(store: BarcodeStore, supplier: str) -> bytes:
+    """A supplier's barcode list as CSV (for backups, or to look at in Excel)."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(BARCODE_EXPORT_COLUMNS)
+    for entry in store.entries(supplier):
+        writer.writerow(
+            [
+                entry.supplier_code,
+                entry.barcode,
+                entry.split_into or "",
+                entry.description,
+                entry.tower_item,
+                entry.note,
+            ]
+        )
+    return buffer.getvalue().encode("utf-8")
+
+
 def result_card(
     result: ConversionResult, profile: InvoiceProfile, csv_store: CsvStore
 ) -> dict[str, Any]:
@@ -152,6 +215,7 @@ def result_card(
     return {
         "source_name": result.source_name,
         "supplier": profile.display_name,
+        "supplier_id": profile.id,
         "ok": True,
         "error": None,
         "invoice_number": result.raw.invoice_number,
@@ -170,6 +234,7 @@ def result_card(
         "columns": list(TOWER_COLUMNS),
         "rows": rows,
         "blocked": blocked,
+        "missing_barcodes": missing_barcodes(result, profile),
         "csv_filename": result.csv_filename,
         "download_url": download_url,
     }
@@ -182,8 +247,11 @@ def create_app(
     load_dotenv(PROJECT_DIR / ".env")
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
-    csv_store = CsvStore(database_path or database_path_from_environment())
+    database = database_path or database_path_from_environment()
+    csv_store = CsvStore(database)
     csv_store.prune(keep_days_from_environment())
+    barcode_store = BarcodeStore(database)
+    seed_barcodes(barcode_store, app.logger)
     make_reader = reader_factory or default_reader_factory
 
     @app.get("/")
@@ -198,6 +266,14 @@ def create_app(
                 }
             )
         return render_template("index.html", profiles=profile_choices)
+
+    @app.get("/barcodes")
+    def barcodes_page() -> str:
+        suppliers = [
+            {"id": profile.id, "name": profile.display_name, "logo": SUPPLIER_LOGOS.get(profile.id)}
+            for profile in barcode_suppliers()
+        ]
+        return render_template("barcodes.html", suppliers=suppliers)
 
     @app.post("/convert")
     def convert_uploads() -> tuple[Response, int] | Response:
@@ -221,7 +297,8 @@ def create_app(
                 continue
             try:
                 reader = profile.local_reader or make_reader()
-                result = convert(content, profile, reader, source_name=filename)
+                lookup = barcode_store.lookup(profile.id) if profile.requires_barcodes else None
+                result = convert(content, profile, reader, source_name=filename, lookup=lookup)
             except InvoiceExtractorError as error:
                 cards.append(error_card(filename, str(error)))
                 continue
@@ -246,6 +323,53 @@ def create_app(
                 }
             )
         return jsonify({"history": entries})
+
+    def barcode_supplier(supplier: str) -> InvoiceProfile:
+        profile = PROFILES.get(supplier)
+        if profile is None or not profile.requires_barcodes:
+            abort(HTTP_NOT_FOUND)
+        return profile
+
+    @app.get("/api/barcodes/<supplier>")
+    def list_barcodes(supplier: str) -> Response:
+        barcode_supplier(supplier)
+        entries = [entry.as_dict() for entry in barcode_store.entries(supplier)]
+        return jsonify({"supplier": supplier, "barcodes": entries})
+
+    @app.post("/api/barcodes/<supplier>")
+    def save_barcode(supplier: str) -> tuple[Response, int] | Response:
+        barcode_supplier(supplier)
+        data = request.get_json(silent=True) or {}
+        try:
+            entry = barcode_store.save(
+                supplier,
+                str(data.get("supplier_code", "")),
+                str(data.get("barcode", "")),
+                split_into=data.get("split_into"),
+                description=data.get("description", ""),
+                tower_item=data.get("tower_item", ""),
+                note=data.get("note", ""),
+                keep_existing_details=bool(data.get("keep_existing_details")),
+            )
+        except ValidationFailed as error:
+            return jsonify({"error": str(error)}), HTTP_BAD_REQUEST
+        return jsonify({"barcode": entry.as_dict()})
+
+    @app.delete("/api/barcodes/<supplier>/<path:supplier_code>")
+    def delete_barcode(supplier: str, supplier_code: str) -> tuple[Response, int] | Response:
+        barcode_supplier(supplier)
+        if not barcode_store.delete(supplier, supplier_code):
+            return jsonify({"error": "That product isn't in the list."}), HTTP_NOT_FOUND
+        return jsonify({"deleted": supplier_code})
+
+    @app.get("/barcodes/<supplier>.csv")
+    def export_barcodes(supplier: str) -> Response:
+        barcode_supplier(supplier)
+        return Response(
+            barcode_export_csv(barcode_store, supplier),
+            mimetype="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{supplier}_barcodes.csv"'},
+        )
 
     @app.get("/download/<token>")
     def download(token: str) -> Response:

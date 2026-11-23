@@ -314,12 +314,11 @@ def check_barcodes_present(rows: list[TowerRow], profile: InvoiceProfile) -> Val
             missing.append(f"{row.item_code}  {row.description}")
 
     if missing:
-        lookup_file = f"lookups/{profile.id}_barcodes.csv"
         return ValidationResult(
             CHECK_BARCODES_PRESENT,
             Status.FAIL,
-            f"Tower needs a barcode for every {profile.display_name} item. Add these supplier "
-            f"codes and barcodes to {lookup_file}, then convert again.",
+            f"Tower needs a barcode for every {profile.display_name} item. Scan or type the "
+            "missing barcodes below (or on the Barcodes page), then convert again.",
             tuple(missing),
         )
     return ValidationResult(CHECK_BARCODES_PRESENT, Status.PASS, "Every row has a barcode.")

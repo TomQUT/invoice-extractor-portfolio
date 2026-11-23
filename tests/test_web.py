@@ -168,8 +168,15 @@ def test_coke_upload_without_barcodes_is_blocked() -> None:
 
     assert card["blocked"] is True
     assert statuses["Barcodes for Tower"]["status"] == "FAIL"
-    assert "lookups/coke_barcodes.csv" in statuses["Barcodes for Tower"]["message"]
+    assert "Barcodes page" in statuses["Barcodes for Tower"]["message"]
     assert len(statuses["Barcodes for Tower"]["details"]) == 3
+    assert card["supplier_id"] == "coke"
+    assert [item["supplier_code"] for item in card["missing_barcodes"]] == [
+        "001201",
+        "001202",
+        "001203",
+    ]
+    assert card["missing_barcodes"][0]["description"] == "600 PET X24 FAKE COLA"
 
 
 def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
@@ -266,3 +273,125 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
     assert download.status_code == 200
     assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
     assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022\r\n" in download.data
+
+
+def save_barcode(client, supplier: str, **payload: Any):
+    return client.post(f"/api/barcodes/{supplier}", json=payload)
+
+
+def test_adding_barcodes_unblocks_the_invoice_without_a_restart() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    pdf = pdf_from_layout_fixture("coke")
+    assert upload(client, [(pdf, "coke.pdf")], invoice_type="coke").get_json()["invoices"][0][
+        "blocked"
+    ]
+
+    for code, barcode in [
+        ("001201", "2000000000015"),
+        ("1202", "2000000000022"),  # leading zeros dropped, as Excel would
+        ("001203", "2000000000039"),
+    ]:
+        response = save_barcode(client, "coke", supplier_code=code, barcode=barcode)
+        assert response.status_code == 200, response.get_json()
+
+    card = upload(client, [(pdf, "coke.pdf")], invoice_type="coke").get_json()["invoices"][0]
+    assert not card["blocked"], card["checks"]
+    assert card["missing_barcodes"] == []
+    assert [row[-1] for row in card["rows"]] == ["2000000000015", "2000000000022", "2000000000039"]
+
+
+def test_barcodes_survive_a_restart() -> None:
+    first = create_app(reader_factory=unexpected_api_call).test_client()
+    save_barcode(first, "campbells", supplier_code="009001", barcode="2000000000015")
+    restarted = create_app(reader_factory=unexpected_api_call).test_client()
+    barcodes = restarted.get("/api/barcodes/campbells").get_json()["barcodes"]
+    assert [(entry["supplier_code"], entry["barcode"]) for entry in barcodes] == [
+        ("009001", "2000000000015")
+    ]
+
+
+def test_csv_is_copied_in_on_first_start_then_the_database_wins(isolated_lookup_dir) -> None:
+    lookup_file = isolated_lookup_dir / "coke_barcodes.csv"
+    lookup_file.write_text(FAKE_COKE_LOOKUP, encoding="utf-8")
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    assert len(client.get("/api/barcodes/coke").get_json()["barcodes"]) == 3
+
+    client.delete("/api/barcodes/coke/001201")
+    lookup_file.write_text(FAKE_COKE_LOOKUP.replace("FAKE COLA", "CHANGED"), encoding="utf-8")
+    restarted = create_app(reader_factory=unexpected_api_call).test_client()
+    codes = [
+        entry["supplier_code"]
+        for entry in restarted.get("/api/barcodes/coke").get_json()["barcodes"]
+    ]
+    assert "001201" not in codes
+    assert len(codes) == 2
+
+
+def test_broken_csv_does_not_stop_the_app(isolated_lookup_dir) -> None:
+    (isolated_lookup_dir / "coke_barcodes.csv").write_text(
+        "Supplier Code,Barcode\r\n001201,2.00000E+12\r\n", encoding="utf-8"
+    )
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    assert client.get("/api/barcodes/coke").get_json()["barcodes"] == []
+
+
+def test_bad_barcode_is_refused_with_a_reason() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    response = save_barcode(client, "coke", supplier_code="001201", barcode="2000000000016")
+    assert response.status_code == 400
+    assert "check digit" in response.get_json()["error"]
+    assert client.get("/api/barcodes/coke").get_json()["barcodes"] == []
+
+
+def test_quick_add_from_an_invoice_keeps_the_split() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    save_barcode(client, "campbells", supplier_code="009002", barcode="", split_into="3")
+    response = save_barcode(
+        client,
+        "campbells",
+        supplier_code="009002",
+        barcode="2000000000022",
+        description="FAKE SPRAY 250ML",
+        keep_existing_details=True,
+    )
+    saved = response.get_json()["barcode"]
+    assert saved["split_into"] == 3
+    assert saved["description"] == "FAKE SPRAY 250ML"
+
+
+def test_delete_unknown_product_is_404() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    assert client.delete("/api/barcodes/coke/999999").status_code == 404
+
+
+def test_suppliers_without_a_lookup_have_no_barcode_list() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    assert client.get("/api/barcodes/distributors").status_code == 404
+    assert client.get("/api/barcodes/mystery").status_code == 404
+
+
+def test_barcode_list_downloads_as_csv() -> None:
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    save_barcode(
+        client,
+        "campbells",
+        supplier_code="009100",
+        barcode="2000000000015",
+        split_into="10",
+        description="FAKE SMOKES, 200X20",
+    )
+    response = client.get("/barcodes/campbells.csv")
+    assert response.status_code == 200
+    assert 'filename="campbells_barcodes.csv"' in response.headers["Content-Disposition"]
+    assert response.data == (
+        b"Supplier Code,Barcode,Split Into,Description,Tower Item,Note\r\n"
+        b'009100,2000000000015,10,"FAKE SMOKES, 200X20",,\r\n'
+    )
+
+
+def test_barcodes_page_lists_only_suppliers_that_need_barcodes(client) -> None:
+    page = client.get("/barcodes").get_data(as_text=True)
+    assert 'id="supplier-coke"' in page
+    assert 'id="supplier-campbells"' in page
+    assert 'id="supplier-distributors"' not in page
+    assert 'href="/barcodes"' in client.get("/").get_data(as_text=True)

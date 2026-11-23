@@ -153,3 +153,24 @@ def test_split_keeps_credits_negative() -> None:
     credit = dataclasses.replace(make_carton_row(), quantity=Decimal(-2))
     (row,) = apply_lookup([credit], {"009100": LookupEntry("", 10)})
     assert row.quantity == Decimal(-20)
+
+
+@pytest.mark.parametrize("mangled", ["9.30068E+12", "9.300675E+12", "9300675079655.0"])
+def test_barcode_mangled_by_excel_gives_a_clear_error(tmp_path: Path, mangled: str) -> None:
+    path = write_lookup(tmp_path, HEADER + f"001201,{mangled},COLA,\n")
+    with pytest.raises(ValidationFailed, match="Excel"):
+        load_barcode_lookup(path)
+
+
+def test_barcode_with_letters_is_refused(tmp_path: Path) -> None:
+    path = write_lookup(tmp_path, HEADER + "001201,93OO675079655,COLA,\n")
+    with pytest.raises(ValidationFailed, match="digits only"):
+        load_barcode_lookup(path)
+
+
+def test_codes_match_even_when_excel_dropped_the_leading_zeros() -> None:
+    rows = [make_row("001331"), make_row("070932")]
+    filled = apply_lookup(
+        rows, {"1331": LookupEntry("9310072001210"), "0070932": LookupEntry("9334714000096")}
+    )
+    assert [row.barcode for row in filled] == ["9310072001210", "9334714000096"]

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Barcodes · Invoice to Tower CSV</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='barcodes.js') }}" defer></script>
+</head>
+<body>
+<main>
+  <nav class="page-nav" aria-label="Pages">
+    <a href="{{ url_for('index') }}">Invoices</a>
+    <a href="{{ url_for('barcodes_page') }}" aria-current="page">Barcodes</a>
+  </nav>
+  <h1>Barcodes</h1>
+  <p class="page-intro">
+    Some suppliers print only their own item number, so the app looks up the barcode Tower knows
+    each product by. Scan the <strong>single item</strong> (not the box or carton) to add or change one.
+  </p>
+
+  <fieldset class="suppliers">
+    <legend>Supplier</legend>
+    <div class="supplier-options">
+      {% for supplier in suppliers %}
+      <div class="supplier-option">
+        <input type="radio" id="supplier-{{ supplier.id }}" name="supplier"
+               value="{{ supplier.id }}"{% if loop.first %} checked{% endif %}>
+        <label for="supplier-{{ supplier.id }}">
+          {% if supplier.logo %}
+          <img src="{{ url_for('static', filename=supplier.logo) }}" alt="">
+          {% endif %}
+          <span>{{ supplier.name }}</span>
+        </label>
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <form id="barcode-form" class="card barcode-form" autocomplete="off" novalidate>
+    <h2 id="form-title">Add a product</h2>
+    <div class="form-grid">
+      <label for="field-code">Item number on the invoice
+        <input id="field-code" name="supplier_code" inputmode="numeric" required>
+      </label>
+      <label for="field-barcode">Barcode (scan it)
+        <input id="field-barcode" name="barcode" inputmode="numeric" class="barcode-input">
+      </label>
+      <label for="field-description">Description
+        <input id="field-description" name="description">
+      </label>
+      <label for="field-split">Split into <span class="hint">(cartons only, e.g. 10)</span>
+        <input id="field-split" name="split_into" inputmode="numeric">
+      </label>
+      <label for="field-tower">Name in Tower <span class="hint">(optional)</span>
+        <input id="field-tower" name="tower_item">
+      </label>
+      <label for="field-note">Note <span class="hint">(optional)</span>
+        <input id="field-note" name="note">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="primary" type="submit" id="save-button">Save</button>
+      <button class="secondary" type="button" id="clear-button">Clear</button>
+      <span id="form-status" class="form-status" role="status"></span>
+    </div>
+  </form>
+
+  <section class="barcode-list">
+    <div class="list-head">
+      <h2 id="list-title">Products</h2>
+      <input id="search" type="search" placeholder="Search by name, item number or barcode" aria-label="Search products">
+      <a id="export-link" class="export-link" href="#">Download as CSV</a>
+    </div>
+    <p id="list-summary" class="history-note"></p>
+    <div id="list"></div>
+  </section>
+</main>
+</body>
+</html>
