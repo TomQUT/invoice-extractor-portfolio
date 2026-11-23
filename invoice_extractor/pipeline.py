@@ -11,12 +11,13 @@ from invoice_extractor.barcode_lookup import (
     load_barcode_lookup,
     lookup_path,
 )
+from invoice_extractor.conversions import parse_optional_decimal, sum_decimals
 from invoice_extractor.errors import ValidationFailed
 from invoice_extractor.llm_client import InvoiceReader
 from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pdf_text import PdfSource, extract_text
 from invoice_extractor.profiles.base import InvoiceProfile
-from invoice_extractor.tower_csv import TowerRow
+from invoice_extractor.tower_csv import InvoiceTotals, TowerRow
 from invoice_extractor.validation import conversion_failed, run_all_checks
 
 DEFAULT_SOURCE_NAME = "invoice.pdf"
@@ -48,6 +49,37 @@ def add_lookup_barcodes(
     return apply_lookup(rows, lookup), None
 
 
+def printed_or_none(read_total, raw: RawInvoice):
+    """A printed total, or None when the invoice doesn't give a readable one."""
+    try:
+        return read_total(raw)
+    except ValidationFailed:
+        return None
+
+
+def invoice_totals_for_csv(raw: RawInvoice, profile: InvoiceProfile) -> InvoiceTotals:
+    """Freight, GST and the invoice total, as printed, for the CSV's last three columns."""
+    total_ex_gst = printed_or_none(profile.printed_total_ex_gst, raw)
+    total_inc_gst = printed_or_none(profile.printed_total_inc_gst, raw)
+    gst = None
+    if total_ex_gst is not None and total_inc_gst is not None:
+        gst = total_inc_gst - total_ex_gst
+
+    fees: list = []
+    for charge in raw.charges:
+        try:
+            amount = parse_optional_decimal(charge.total_ex_gst, f"charge {charge.description}")
+        except ValidationFailed:
+            amount = None
+        if amount is not None:
+            fees.append(amount)
+    return InvoiceTotals(
+        freight_ex_gst=sum_decimals(fees),
+        gst=gst,
+        total_inc_gst=total_inc_gst,
+    )
+
+
 def convert_text(
     pdf_text: str,
     profile: InvoiceProfile,
@@ -71,6 +103,7 @@ def convert_text(
         raw=raw,
         rows=rows,
         checks=checks,
+        totals=invoice_totals_for_csv(raw, profile),
     )
 
 

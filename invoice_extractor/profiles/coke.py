@@ -167,6 +167,7 @@ class CokeProfile(InvoiceProfile):
                     cost_inc_gst=unit_cost(add_gst(price, gst), units),
                     rrp=None,
                     barcode=line.barcode,
+                    cost_ex_gst=unit_cost(price, units),
                 )
             )
         return rows

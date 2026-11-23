@@ -191,16 +191,24 @@ def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
     assert card["totals"] == {"ex_gst": "$136.79", "gst": "$11.28", "inc_gst": "$148.07"}
     assert card["charges"] == []
     assert [row[2:] for row in card["rows"]] == [
-        ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", "2000000000015"],
-        ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", "2000000000022"],
-        ["001203", "375 CAN 2X10 FAKE GINGER ZERO SUGAR", "20", "2.1973", "", "2000000000039"],
+        ["001201", "600 PET X24 FAKE COLA", "48", "1.6693", "", "2000000000015", "1.5175"],
+        ["001202", "375 CAN IB24 FAKE WATER", "24", "1.0000", "", "2000000000022", "1.0000"],
+        [
+            "001203",
+            "375 CAN 2X10 FAKE GINGER ZERO SUGAR",
+            "20",
+            "2.1973",
+            "",
+            "2000000000039",
+            "1.9975",
+        ],
     ]
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="9900000400.csv"' in download.headers["Content-Disposition"]
     expected_line = (
         b"08/04/2026,9900000400,001203,375 CAN 2X10 FAKE GINGER ZERO SUGAR,20,2.1973,,"
-        b"2000000000039\r\n"
+        b"2000000000039,1.9975,0.00,11.28,148.07\r\n"
     )
     assert expected_line in download.data
 
@@ -230,7 +238,14 @@ def test_campbells_split_into_turns_a_case_into_units(isolated_lookup_dir) -> No
     )
     card = response.get_json()["invoices"][0]
     # FAKE SPRAY: 2 each at $5.50 -> 6 units at $1.8333; RRP stays blank for Campbells
-    assert card["rows"][1][3:] == ["FAKE SPRAY 250ML", "6", "1.8333", "", "2000000000022"]
+    assert card["rows"][1][3:] == [
+        "FAKE SPRAY 250ML",
+        "6",
+        "1.8333",
+        "",
+        "2000000000022",
+        "1.6667",
+    ]
 
 
 def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lookup_dir) -> None:
@@ -257,6 +272,7 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
             "2.0750",
             "",
             "2000000000015",
+            "1.8867",
         ],
         [
             "08/04/2026",
@@ -267,12 +283,15 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
             "5.5000",
             "",
             "2000000000022",
+            "5.0000",
         ],
     ]
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
-    assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022\r\n" in download.data
+    assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022,5.0000,1.00,3.36,37.00\r\n" in (
+        download.data
+    )
 
 
 def save_barcode(client, supplier: str, **payload: Any):
@@ -297,7 +316,7 @@ def test_adding_barcodes_unblocks_the_invoice_without_a_restart() -> None:
     card = upload(client, [(pdf, "coke.pdf")], invoice_type="coke").get_json()["invoices"][0]
     assert not card["blocked"], card["checks"]
     assert card["missing_barcodes"] == []
-    assert [row[-1] for row in card["rows"]] == ["2000000000015", "2000000000022", "2000000000039"]
+    assert [row[7] for row in card["rows"]] == ["2000000000015", "2000000000022", "2000000000039"]
 
 
 def test_barcodes_survive_a_restart() -> None:

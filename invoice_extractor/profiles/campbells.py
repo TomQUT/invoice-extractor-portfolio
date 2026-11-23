@@ -135,6 +135,9 @@ class CampbellsProfile(InvoiceProfile):
             price = parse_decimal(
                 line.extra["unit_price_inc_gst"], f"GST-inclusive price for item {line.item_code}"
             )
+            price_ex_gst = parse_decimal(
+                line.unit_price_ex_gst, f"GST-exclusive price for item {line.item_code}"
+            )
             rows.append(
                 TowerRow(
                     invoice_date=date,
@@ -147,6 +150,7 @@ class CampbellsProfile(InvoiceProfile):
                     # REC.RET often differs from them (and is per case for cartons and cubes).
                     rrp=None,
                     barcode=line.barcode,
+                    cost_ex_gst=unit_cost(price_ex_gst, retail_units),
                 )
             )
         return rows

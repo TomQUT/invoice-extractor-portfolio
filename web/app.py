@@ -28,7 +28,7 @@ from invoice_extractor.llm_client import DeepSeekClient, InvoiceReader, LLMSetti
 from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
-from invoice_extractor.tower_csv import TOWER_COLUMNS, format_money, row_to_fields, tower_csv_bytes
+from invoice_extractor.tower_csv import ROW_COLUMNS, format_money, row_to_fields
 from web.barcode_store import BarcodeStore
 from web.storage import CsvStore
 
@@ -188,7 +188,7 @@ def result_card(
     if not blocked:
         token = csv_store.add(
             result.csv_filename,
-            tower_csv_bytes(result.rows),
+            result.csv_bytes,
             supplier=profile.display_name,
             source_name=result.source_name,
             invoice_number=result.raw.invoice_number,
@@ -231,7 +231,7 @@ def result_card(
             for charge in result.raw.charges
         ],
         "checks": checks,
-        "columns": list(TOWER_COLUMNS),
+        "columns": list(ROW_COLUMNS),
         "rows": rows,
         "blocked": blocked,
         "missing_barcodes": missing_barcodes(result, profile),

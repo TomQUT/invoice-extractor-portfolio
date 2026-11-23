@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Any
 
 from invoice_extractor.errors import LLMError
-from invoice_extractor.tower_csv import TowerRow
+from invoice_extractor.tower_csv import InvoiceTotals, TowerRow, tower_csv_bytes
 
 # Keys every profile's JSON schema must contain. Validation relies on them, so they are not
 # supplier-specific. Anything else the model returns goes into the ``extra`` dicts.
@@ -180,6 +180,12 @@ class ConversionResult:
     raw: RawInvoice
     rows: list[TowerRow]
     checks: list[ValidationResult]
+    totals: InvoiceTotals | None = None
+
+    @property
+    def csv_bytes(self) -> bytes:
+        """The Tower CSV for this invoice: its rows plus the invoice totals."""
+        return tower_csv_bytes(self.rows, self.totals)
 
     @property
     def has_blocking_failure(self) -> bool:

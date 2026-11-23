@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 from decimal import Decimal
 from typing import Any
@@ -11,10 +12,13 @@ import pytest
 
 from invoice_extractor.models import RawInvoice, Status
 from invoice_extractor.pdf_text import extract_text
+from invoice_extractor.profiles import get_profile
 from invoice_extractor.profiles.distributors import DistributorsProfile
 from invoice_extractor.tower_csv import TowerRow
 from invoice_extractor.validation import (
+    CHECK_CSV_TOTALS,
     check_barcodes,
+    check_csv_totals,
     check_duplicate_rows,
     check_invoice_type,
     check_line_notes,
@@ -281,3 +285,28 @@ def test_unshipped_lines_are_listed(distributors_raw: RawInvoice) -> None:
 def test_all_shipped_passes(distributors_answer: dict[str, Any]) -> None:
     distributors_answer["lines"].pop(4)
     assert check_unshipped_lines(RawInvoice.from_dict(distributors_answer)).status is Status.PASS
+
+
+def test_csv_totals_fail_when_a_unit_cost_is_wrong(distributors_raw) -> None:
+    """A wrong pack size or unit cost shows up as the CSV not adding up, for any supplier."""
+    profile = get_profile("distributors")
+    rows = profile.to_tower_rows(distributors_raw)
+    assert check_csv_totals(distributors_raw, rows, profile).status is Status.PASS
+
+    first = rows[0]
+    rows[0] = dataclasses.replace(
+        first, cost_inc_gst=first.cost_inc_gst * 2, cost_ex_gst=first.cost_ex_gst * 2
+    )
+    result = check_csv_totals(distributors_raw, rows, profile)
+    assert result.name == CHECK_CSV_TOTALS
+    assert result.status is Status.FAIL
+    assert "CSV adds up" in result.details[0]
+
+
+def test_csv_totals_fail_when_a_line_has_no_cost_ex_gst(distributors_raw) -> None:
+    profile = get_profile("distributors")
+    rows = profile.to_tower_rows(distributors_raw)
+    rows[0] = dataclasses.replace(rows[0], cost_ex_gst=None)
+    result = check_csv_totals(distributors_raw, rows, profile)
+    assert result.status is Status.FAIL
+    assert "no cost ex GST" in result.message

@@ -13,7 +13,7 @@ from invoice_extractor.conversions import ZERO, is_blank, parse_decimal, sum_dec
 from invoice_extractor.errors import ValidationFailed
 from invoice_extractor.models import RawInvoice, Status, ValidationResult
 from invoice_extractor.profiles.base import InvoiceProfile
-from invoice_extractor.tower_csv import TowerRow, format_money
+from invoice_extractor.tower_csv import TowerRow, format_cost, format_money
 
 TOTALS_TOLERANCE = Decimal("0.05")
 # quantity x unit price vs. printed line total: allows the supplier's rounding to cents.
@@ -35,6 +35,7 @@ CHECK_UNSHIPPED = "Lines not supplied"
 CHECK_CONVERSION = "Convert lines"
 CHECK_BARCODES_PRESENT = "Barcodes for Tower"
 CHECK_UNIT_PRICES = "Unit prices match line totals"
+CHECK_CSV_TOTALS = "CSV adds up for Tower"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -107,6 +108,78 @@ def check_totals(raw: RawInvoice, profile: InvoiceProfile) -> ValidationResult:
         CHECK_TOTALS,
         Status.FAIL,
         "Line totals do NOT match the invoice total. A line may be missing or misread.",
+        tuple(details),
+    )
+
+
+def check_csv_totals(
+    raw: RawInvoice, rows: list[TowerRow], profile: InvoiceProfile
+) -> ValidationResult:
+    """What Tower will read from the CSV must add up to the printed invoice, for every supplier.
+
+    Uses the rounded values actually written (4 dp unit costs): quantity x Cost Ex GST plus
+    fees must equal the printed ex-GST total, and quantity x Cost Inc GST plus fees the
+    inc-GST total, within $0.05. Catches a unit cost, pack size or split worked out wrongly,
+    which the printed line totals alone cannot.
+    """
+    if not rows:
+        return ValidationResult(CHECK_CSV_TOTALS, Status.FAIL, "There are no lines to import.")
+    missing = [f"{row.item_code}  {row.description}" for row in rows if row.cost_ex_gst is None]
+    if missing:
+        return ValidationResult(
+            CHECK_CSV_TOTALS,
+            Status.FAIL,
+            "Some lines have no cost ex GST, so Tower would get their cost wrong.",
+            tuple(missing),
+        )
+    try:
+        fees_ex = sum_printed_amounts(
+            [charge.total_ex_gst for charge in raw.charges], "charge ex GST"
+        )
+        fees_inc = sum_printed_amounts(
+            [charge.total_inc_gst for charge in raw.charges], "charge inc GST"
+        )
+        printed_ex = profile.printed_total_ex_gst(raw)
+        printed_inc = profile.printed_total_inc_gst(raw)
+    except ValidationFailed as error:
+        return ValidationResult(CHECK_CSV_TOTALS, Status.FAIL, str(error))
+
+    comparisons: list[tuple[str, Decimal, Decimal]] = []
+    if printed_ex is not None and fees_ex is not None:
+        csv_ex = sum_decimals(
+            [row.quantity * Decimal(format_cost(row.cost_ex_gst)) for row in rows]  # type: ignore[arg-type]
+        )
+        comparisons.append(("Ex GST", csv_ex + fees_ex, printed_ex))
+    if printed_inc is not None and fees_inc is not None:
+        csv_inc = sum_decimals(
+            [row.quantity * Decimal(format_cost(row.cost_inc_gst)) for row in rows]
+        )
+        comparisons.append(("Inc GST", csv_inc + fees_inc, printed_inc))
+    if not comparisons:
+        return ValidationResult(
+            CHECK_CSV_TOTALS,
+            Status.FAIL,
+            "Could not find the invoice total to check the CSV against.",
+        )
+
+    details: list[str] = []
+    all_match = True
+    for label, calculated, printed in comparisons:
+        matches, detail = compare_total(label, calculated, printed)
+        details.append(detail.replace("lines add up", "CSV adds up"))
+        all_match = all_match and matches
+    if all_match:
+        return ValidationResult(
+            CHECK_CSV_TOTALS,
+            Status.PASS,
+            "Quantity x unit cost in the CSV adds up to the invoice total.",
+            tuple(details),
+        )
+    return ValidationResult(
+        CHECK_CSV_TOTALS,
+        Status.FAIL,
+        "The CSV does NOT add up to the invoice total, so Tower's total would be wrong. "
+        "A unit cost or pack size was worked out wrongly.",
         tuple(details),
     )
 
@@ -466,6 +539,7 @@ def run_all_checks(
     """Run every check in a fixed order."""
     return [
         check_totals(raw, profile),
+        check_csv_totals(raw, rows, profile),
         check_unit_prices(raw),
         check_values_in_text(raw, pdf_text),
         check_barcodes(raw, rows),

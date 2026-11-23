@@ -193,11 +193,15 @@ def split_row(row: TowerRow, split_into: int) -> TowerRow:
     rrp = row.rrp
     if rrp is not None:
         rrp = rrp / divisor
+    cost_ex_gst = row.cost_ex_gst
+    if cost_ex_gst is not None:
+        cost_ex_gst = cost_ex_gst / divisor
     return dataclasses.replace(
         row,
         quantity=row.quantity * divisor,
         cost_inc_gst=row.cost_inc_gst / divisor,
         rrp=rrp,
+        cost_ex_gst=cost_ex_gst,
     )
 
 

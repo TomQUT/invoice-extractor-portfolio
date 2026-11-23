@@ -10,7 +10,6 @@ from invoice_extractor.errors import NoTextError
 from invoice_extractor.models import Status
 from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import get_profile
-from invoice_extractor.tower_csv import tower_csv_bytes
 from invoice_extractor.validation import CHECK_CONVERSION, CHECK_TOTALS
 from tests.conftest import FAKE_PDF, GOLDEN_CSV, FakeReader
 
@@ -32,7 +31,7 @@ def test_end_to_end_from_path(distributors_answer: dict[str, Any]) -> None:
     assert "===== PAGE 2 =====" in reader.received_texts[0]
     assert len(result.rows) == 8
     assert not result.has_blocking_failure
-    assert tower_csv_bytes(result.rows) == GOLDEN_CSV.read_bytes()
+    assert result.csv_bytes == GOLDEN_CSV.read_bytes()
 
 
 def test_end_to_end_from_bytes(distributors_answer: dict[str, Any], fake_pdf_bytes: bytes) -> None:

@@ -177,6 +177,21 @@ def cost_per_retail_unit(line: RawLine, retail_units: Decimal, retail_quantity: 
     return add_gst(abs(unit_price_ex_gst), gst_rate) / retail_units
 
 
+def cost_ex_gst_per_retail_unit(
+    line: RawLine, retail_units: Decimal, retail_quantity: Decimal
+) -> Decimal:
+    """Unit cost ex GST for one retail unit, worked out the same way as the inc-GST cost."""
+    label = describe_line(line)
+    if not is_blank(line.unit_price_ex_gst):
+        unit_price_ex_gst = parse_decimal(line.unit_price_ex_gst, f"unit price for {label}")
+        return abs(unit_price_ex_gst) / retail_units
+    if not is_blank(line.line_total_ex_gst):
+        total_ex_gst = parse_decimal(line.line_total_ex_gst, f"line total for {label}")
+        return unit_cost(total_ex_gst, retail_quantity)
+    gst_rate = parse_decimal(line.extra.get("gst_rate", ""), f"GST rate for {label}")
+    return unit_cost(line_total_inc_gst(line), retail_quantity) / (1 + gst_rate / 100)
+
+
 def line_total_inc_gst(line: RawLine) -> Decimal:
     """The printed inc-GST line total, or the ex-GST total plus GST when inc is not printed."""
     label = describe_line(line)
@@ -275,4 +290,5 @@ class DistributorsProfile(InvoiceProfile):
             cost_inc_gst=unit_cost_inc_gst,
             rrp=parse_rrp(line),
             barcode=line.barcode,
+            cost_ex_gst=cost_ex_gst_per_retail_unit(line, retail_units, retail_quantity),
         )

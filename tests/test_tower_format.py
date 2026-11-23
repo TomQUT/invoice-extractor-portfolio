@@ -15,17 +15,26 @@ from decimal import Decimal
 
 import pytest
 
-from invoice_extractor.models import COMMON_HEADER_KEYS, COMMON_LINE_KEYS, RawInvoice
-from invoice_extractor.pipeline import convert
+from invoice_extractor.barcode_lookup import LookupEntry
+from invoice_extractor.models import (
+    COMMON_HEADER_KEYS,
+    COMMON_LINE_KEYS,
+    ConversionResult,
+    RawInvoice,
+    Status,
+)
+from invoice_extractor.pipeline import convert, convert_text
 from invoice_extractor.profiles import PROFILES, get_profile
 from invoice_extractor.tower_csv import (
     TOWER_COLUMNS,
+    InvoiceTotals,
     TowerRow,
     format_cost,
     format_money,
     format_quantity,
     tower_csv_bytes,
 )
+from invoice_extractor.validation import CHECK_CSV_TOTALS
 from tests.conftest import (
     FAKE_PDF,
     FIXTURES_DIR,
@@ -44,6 +53,10 @@ EXPECTED_COLUMNS = (
     "Cost Inc GST",
     "RRP",
     "Barcode",
+    "Cost Ex GST",
+    "Freight Ex GST",
+    "Total GST",
+    "Total Inc GST",
 )
 EXPECTED_ROW_FIELDS = (
     "invoice_date",
@@ -54,9 +67,11 @@ EXPECTED_ROW_FIELDS = (
     "cost_inc_gst",
     "rrp",
     "barcode",
+    "cost_ex_gst",
 )
 EXPECTED_HEADER_LINE = (
-    b"Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode\r\n"
+    b"Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode,"
+    b"Cost Ex GST,Freight Ex GST,Total GST,Total Inc GST\r\n"
 )
 UTF8_BOM = b"\xef\xbb\xbf"
 DATE_PATTERN = re.compile(r"^\d{2}/\d{2}/\d{4}$")
@@ -72,7 +87,7 @@ def test_golden_file_byte_for_byte() -> None:
     reader = FakeReader(load_llm_fixture("distributors"))
     result = convert(FAKE_PDF, get_profile("distributors"), reader)
     assert result.csv_filename == "9900123.csv"
-    assert tower_csv_bytes(result.rows) == GOLDEN_CSV.read_bytes()
+    assert result.csv_bytes == GOLDEN_CSV.read_bytes()
 
 
 def test_golden_file_itself_is_well_formed() -> None:
@@ -92,7 +107,7 @@ def test_tower_columns_are_frozen() -> None:
 def test_tower_row_fields_are_frozen() -> None:
     field_names = tuple(field.name for field in dataclasses.fields(TowerRow))
     assert field_names == EXPECTED_ROW_FIELDS
-    assert len(field_names) == len(TOWER_COLUMNS)
+    assert len(field_names) + 3 == len(TOWER_COLUMNS)  # + freight, total GST, total
 
 
 def test_tower_row_is_immutable() -> None:
@@ -129,7 +144,25 @@ def test_barcode_is_never_reformatted() -> None:
         datetime.date(2026, 1, 1), "1", "007", "x", Decimal(1), Decimal(1), None, "020000000084"
     )
     assert b",007," in tower_csv_bytes([row])
-    assert tower_csv_bytes([row]).endswith(b",020000000084\r\n")
+    assert b",020000000084," in tower_csv_bytes([row])
+
+
+def test_lines_add_up_to_the_printed_total_ex_gst() -> None:
+    """Cost Ex GST x quantity + freight = the invoice total ex GST, so Tower's total matches."""
+    reader = FakeReader(load_llm_fixture("distributors"))
+    result = convert(FAKE_PDF, get_profile("distributors"), reader)
+    records = list(csv.reader(io.StringIO(result.csv_bytes.decode("utf-8"), newline="")))[1:]
+    lines_ex = sum(Decimal(record[4]) * Decimal(record[8]) for record in records)
+    freight, gst, total = (Decimal(value) for value in records[0][9:12])
+    assert (lines_ex + freight).quantize(Decimal("0.01")) == total - gst == Decimal("228.21")
+    assert all(record[9:12] == records[0][9:12] for record in records)
+
+
+def test_totals_are_blank_when_unknown_and_freight_defaults_to_zero() -> None:
+    row = TowerRow(datetime.date(2026, 1, 1), "1", "1", "x", Decimal(1), Decimal(1), None, "")
+    assert tower_csv_bytes([row]).endswith(b",,,,\r\n")
+    totals = InvoiceTotals(freight_ex_gst=Decimal(0), gst=Decimal("1.5"), total_inc_gst=Decimal(15))
+    assert tower_csv_bytes([row], totals).endswith(b",0.00,1.50,15.00\r\n")
 
 
 # Contract over every registered profile -------------------------------------------------------
@@ -146,7 +179,8 @@ def assert_tower_format(content: bytes) -> None:
 
     for record in records[1:]:
         assert len(record) == len(EXPECTED_COLUMNS), f"wrong column count: {record}"
-        invoice_date, invoice_number, item_code, description, quantity, cost, rrp, _barcode = record
+        invoice_date, invoice_number, item_code, description, quantity, cost, rrp = record[:7]
+        cost_ex_gst = record[8]
         assert DATE_PATTERN.match(invoice_date), f"bad date {invoice_date!r}"
         assert invoice_number, "missing invoice number"
         assert item_code, "missing item code"
@@ -154,6 +188,10 @@ def assert_tower_format(content: bytes) -> None:
         assert QUANTITY_PATTERN.match(quantity), f"bad quantity {quantity!r}"
         assert COST_PATTERN.match(cost), f"cost not 4 dp: {cost!r}"
         assert rrp == "" or MONEY_PATTERN.match(rrp), f"RRP not 2 dp: {rrp!r}"
+        assert COST_PATTERN.match(cost_ex_gst), f"cost ex GST not 4 dp: {cost_ex_gst!r}"
+        assert Decimal(cost_ex_gst) <= Decimal(cost), "cost ex GST above cost inc GST"
+        for total in record[9:12]:
+            assert total == "" or MONEY_PATTERN.match(total), f"total not 2 dp: {total!r}"
 
 
 @pytest.mark.parametrize("profile_id", sorted(PROFILES))
@@ -190,3 +228,30 @@ def test_every_profile_output_passes_the_format_checks(profile_id: str) -> None:
     for row in rows:
         assert isinstance(row, TowerRow), "profiles must return TowerRow objects only"
     assert_tower_format(tower_csv_bytes(rows))
+
+
+def convert_profile_fixture(profile_id: str) -> ConversionResult:
+    """Run one profile's invented invoice through the whole pipeline, as the web app does."""
+    profile = PROFILES[profile_id]
+    if profile.local_reader is None:
+        return convert(FAKE_PDF, profile, FakeReader(load_llm_fixture(profile_id)))
+    text = (FIXTURES_DIR / f"fake_{profile_id}_text.txt").read_text(encoding="utf-8")
+    raw = profile.local_reader.extract(text, profile)
+    # Give every item a barcode, so only the money is being tested here.
+    lookup = {line.item_code: LookupEntry("2000000000015") for line in raw.lines}
+    return convert_text(text, profile, profile.local_reader, lookup=lookup)
+
+
+@pytest.mark.parametrize("profile_id", sorted(PROFILES))
+def test_every_profile_csv_adds_up_to_the_invoice(profile_id: str) -> None:
+    """One rule for every supplier: what Tower reads from the CSV equals the printed totals."""
+    result = convert_profile_fixture(profile_id)
+    check = next(check for check in result.checks if check.name == CHECK_CSV_TOTALS)
+    assert check.status is Status.PASS, check.details
+    assert not result.has_blocking_failure, result.failed_checks
+
+    records = list(csv.reader(io.StringIO(result.csv_bytes.decode("utf-8"), newline="")))
+    assert tuple(records[0]) == EXPECTED_COLUMNS
+    for record in records[1:]:
+        assert record[8], "every line needs Cost Ex GST"
+        assert all(record[9:12]), "every line needs freight, total GST and the invoice total"

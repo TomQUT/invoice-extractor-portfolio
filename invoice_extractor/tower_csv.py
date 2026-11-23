@@ -4,8 +4,13 @@
 # layout. Changing a column name, the column order, the date format, the number format, the
 # delimiter, the encoding or the line endings breaks every template in every store at once.
 # tests/test_tower_format.py fails if any of it changes.
-# Verified byte-for-byte against a CSV that Tower Retailer imported successfully (Cost Inc GST
-# with 4 dp, RRP with 2 dp, CRLF, no BOM).
+# Columns 1-8 were verified byte-for-byte against a CSV that Tower Retailer imported successfully
+# (Cost Inc GST with 4 dp, RRP with 2 dp, CRLF, no BOM). Columns 9-12 were added on the end so
+# template mappings for 1-8 keep working. Tower templates map "Cost Price" to column 6: given an
+# inc-GST cost, Tower keeps it as invoiced. Given an ex-GST cost ("Cost Ex-Tax Price"), Tower adds
+# 10% to every line, GST-free ones too, so column 9 is for reference and checks only. Columns
+# 10-12 ("Freight", "Total GST Amount", "Total Invoice Amount", Row/Value 2) carry the printed
+# invoice figures.
 """The one and only Tower CSV writer.
 
 Profiles produce ``TowerRow`` objects. This module turns them into text. All formatting (date,
@@ -32,7 +37,15 @@ TOWER_COLUMNS: tuple[str, ...] = (
     "Cost Inc GST",
     "RRP",
     "Barcode",
+    "Cost Ex GST",
+    "Freight Ex GST",
+    "Total GST",
+    "Total Inc GST",
 )
+# The last three columns hold invoice totals, repeated on every line (Tower reads them from one
+# row: Row/Value 2 in the template). The others come from TowerRow.
+TOTALS_COLUMNS: tuple[str, ...] = TOWER_COLUMNS[-3:]
+ROW_COLUMNS: tuple[str, ...] = TOWER_COLUMNS[: -len(TOTALS_COLUMNS)]
 
 TOWER_DATE_FORMAT = "%d/%m/%Y"
 TOWER_DELIMITER = ","
@@ -48,7 +61,7 @@ COST_QUANTUM = Decimal("0.0001")
 
 @dataclass(frozen=True)
 class TowerRow:
-    """One line of the Tower CSV. Field order matches ``TOWER_COLUMNS`` exactly."""
+    """One line of the Tower CSV. Field order matches ``ROW_COLUMNS`` exactly."""
 
     invoice_date: datetime.date
     invoice_number: str
@@ -58,6 +71,16 @@ class TowerRow:
     cost_inc_gst: Decimal  # UNIT cost including GST, unrounded; rounded only when written
     rrp: Decimal | None  # None = leave Tower's existing RRP alone
     barcode: str  # text, written exactly as received
+    cost_ex_gst: Decimal | None = None  # UNIT cost excluding GST, unrounded; blank if unknown
+
+
+@dataclass(frozen=True)
+class InvoiceTotals:
+    """Whole-invoice figures written on every line. None is written as a blank."""
+
+    freight_ex_gst: Decimal | None = None  # fees and levies, e.g. a fuel levy; 0 when none
+    gst: Decimal | None = None
+    total_inc_gst: Decimal | None = None
 
 
 def format_date(value: datetime.date) -> str:
@@ -89,8 +112,26 @@ def format_optional_money(value: Decimal | None) -> str:
     return format_money(value)
 
 
+def format_optional_cost(value: Decimal | None) -> str:
+    """Blank when there is no value, otherwise 4 dp cost."""
+    if value is None:
+        return ""
+    return format_cost(value)
+
+
+def totals_to_fields(totals: InvoiceTotals | None) -> list[str]:
+    """The three invoice-total fields, in ``TOTALS_COLUMNS`` order."""
+    if totals is None:
+        totals = InvoiceTotals()
+    return [
+        format_optional_money(totals.freight_ex_gst),
+        format_optional_money(totals.gst),
+        format_optional_money(totals.total_inc_gst),
+    ]
+
+
 def row_to_fields(row: TowerRow) -> list[str]:
-    """Turn one TowerRow into the 8 text fields, in ``TOWER_COLUMNS`` order."""
+    """Turn one TowerRow into its text fields, in ``ROW_COLUMNS`` order."""
     return [
         format_date(row.invoice_date),
         row.invoice_number,
@@ -100,10 +141,13 @@ def row_to_fields(row: TowerRow) -> list[str]:
         format_cost(row.cost_inc_gst),
         format_optional_money(row.rrp),
         row.barcode,
+        format_optional_cost(row.cost_ex_gst),
     ]
 
 
-def write_tower_csv(rows: Iterable[TowerRow], stream: TextIO) -> None:
+def write_tower_csv(
+    rows: Iterable[TowerRow], stream: TextIO, totals: InvoiceTotals | None = None
+) -> None:
     """Write the header and one line per row to an already-open text stream.
 
     Open files with ``newline=""`` and ``encoding=TOWER_ENCODING`` so the csv module controls
@@ -116,12 +160,13 @@ def write_tower_csv(rows: Iterable[TowerRow], stream: TextIO) -> None:
         quoting=csv.QUOTE_MINIMAL,
     )
     writer.writerow(TOWER_COLUMNS)
+    total_fields = totals_to_fields(totals)
     for row in rows:
-        writer.writerow(row_to_fields(row))
+        writer.writerow(row_to_fields(row) + total_fields)
 
 
-def tower_csv_bytes(rows: Iterable[TowerRow]) -> bytes:
+def tower_csv_bytes(rows: Iterable[TowerRow], totals: InvoiceTotals | None = None) -> bytes:
     """Return the CSV as bytes, used by the web app for in-memory downloads."""
     buffer = io.StringIO(newline="")
-    write_tower_csv(rows, buffer)
+    write_tower_csv(rows, buffer, totals)
     return buffer.getvalue().encode(TOWER_ENCODING)

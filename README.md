@@ -28,8 +28,8 @@ PDF ─► pdfplumber layout text ─► the supplier's reader extracts invoice 
 ## The output format (frozen)
 
 ```
-Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode
-05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.6500,3.00,2000000000015
+Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode,Cost Ex GST,Freight Ex GST,Total GST,Total Inc GST
+05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.6500,3.00,2000000000015,1.5000,9.00,21.38,249.59
 ```
 
 - One header line, comma-delimited, UTF-8 without BOM, CRLF line endings, quotes only when needed.
@@ -43,12 +43,20 @@ Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barc
 - `RRP` is blank when the supplier prints none (Coca-Cola), and always blank for Campbells, so
   Tower keeps your own sell price. Distributors invoices fill it from the invoice.
 - `Barcode` is text, never reformatted.
+- `Cost Ex GST` is the same unit cost **excluding** GST, 4 dp. It is for reference and for the
+  app's own checks. **Don't map it in Tower:** given an ex-GST cost ("Cost Ex-Tax Price"), Tower
+  adds 10% to every line, GST-free ones included. Tower's "Cost Price" box takes `Cost Inc GST`
+  (column 6) as invoiced, which is what the template uses.
+- `Freight Ex GST` (fees and levies, `0.00` when none), `Total GST` and `Total Inc GST` are the
+  invoice's printed figures, repeated on every line, so Tower can check its total against them.
+  Quantity × Cost Ex GST + freight adds up to the printed ex-GST total.
 - One file per invoice, named `<invoice_number>.csv`.
 
 This format is enforced by `invoice_extractor/tower_csv.py` (the only module that writes CSV),
 a golden-file test (`tests/golden/tower_expected.csv`, byte-for-byte), a test that fails if
 `TOWER_COLUMNS` or `TowerRow` change, and a contract test that runs every registered profile
-through the same format checks. **Do not change it.**
+through the same format checks. Do not change columns 1-12 or their order: Tower templates depend
+on them. New columns may only be added at the end.
 
 ## Installing it in the shop
 
@@ -86,6 +94,7 @@ card; a FAIL disables the **Download Tower CSV** button.
 | Unit prices: quantity × unit price = printed line total, within 1 cent | FAIL | yes |
 | Values found in PDF: every item code, barcode and quantity is on its line in the PDF text | FAIL | yes |
 | Required fields: invoice number, date, and description/qty/cost on every row | FAIL | yes |
+| CSV adds up for Tower: quantity × unit cost in the CSV (+ fees) = printed totals, ex and inc GST, within $0.05 | FAIL | yes |
 | Barcodes for Tower: every row has a barcode, for suppliers Tower arrives by barcode | FAIL | yes |
 | Barcode check digits (EAN-8, UPC-A, EAN-13, GTIN-14) | WARN | no |
 | Duplicate lines (same code + qty + cost on adjacent rows) | WARN | no |
@@ -147,14 +156,35 @@ it while the app is stopped): it holds the barcode lists you have built up. In D
 
 1. In Tower Retailer go to **Stock → Invoice Arrivals → Open Invoice**.
 2. Choose the CSV you downloaded from the web app (usually in your **Downloads** folder).
-3. **First time for each supplier only**, set up the import template:
-   - Date format **DD/MM/YYYY**
-   - **1** header line
-   - **Comma**-delimited
-   - Map the columns in order: Invoice Date, Invoice Number, Item Code, Description, Quantity,
-     Cost Inc GST, RRP, Barcode
-4. Save the template. Every later invoice from every supplier uses the same layout, so the
-   template never needs changing.
+3. **First time for each supplier only**, set up the import template. Fill in the bottom
+   settings **first**, because Tower checks each column as soon as it is entered:
+   - **Lines In File Header: 1**, **Date Format: DD/MM/YYYY**, comma delimited ticked,
+     "Field Enclosed With Quote" unticked.
+   - Then the columns:
+
+     | Tower box | Column | Row/Value |
+     |---|---|---|
+     | Invoice Number | 2 | blank |
+     | Invoice Date | 1 | blank |
+     | Freight | 10 | 2 |
+     | Total Invoice Amount | 12 | 2 |
+     | Total GST Amount | 11 | 2 |
+     | Barcode | 8 | |
+     | Supplier Stock Code | 3 | |
+     | Item Description | 4 | |
+     | Quantity | 5 | |
+     | Cost Price | **6** | |
+     | Cost Ex-Tax Price | **blank** | |
+     | Retail Price, PLU, Order Number, Tax Rate | blank | |
+
+     The CSV is the same for every supplier, so every supplier's template uses exactly these
+     numbers. Retail Price stays blank so Tower keeps your own sell prices.
+4. Save the template. Every later invoice from that supplier uses the same layout.
+5. Before saving the arrival, check Tower's **Invoice Total (Inc. GST)** matches the printed
+   invoice total. Tower works out **GST Total (calculated)** from each product's own **Tax
+   Group**, not from the CSV. If it differs from the invoice's GST, a product's Tax Group doesn't
+   match what the supplier charges: change it under **Stock → Stock Screen** (Tax Group → Save),
+   then remove and re-add that line on the arrival.
 
 ## Adding a new invoice type
 
