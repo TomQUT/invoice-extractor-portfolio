@@ -28,8 +28,8 @@ PDF ─► pdfplumber layout text ─► the supplier's reader extracts invoice 
 ## The output format (frozen)
 
 ```
-Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode,Cost Ex GST,Freight Ex GST,Total GST,Total Inc GST
-05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.6500,3.00,2000000000015,1.5000,9.00,21.38,249.59
+Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode,Cost Ex GST,Freight Inc GST,Total GST,Total Inc GST
+05/03/2026,9900123,01234,FAKE CHOC BAR 50G (24),24,1.6500,3.00,2000000000015,1.5000,9.90,21.38,249.59
 ```
 
 - One header line, comma-delimited, UTF-8 without BOM, CRLF line endings, quotes only when needed.
@@ -47,9 +47,16 @@ Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barc
   app's own checks. **Don't map it in Tower:** given an ex-GST cost ("Cost Ex-Tax Price"), Tower
   adds 10% to every line, GST-free ones included. Tower's "Cost Price" box takes `Cost Inc GST`
   (column 6) as invoiced, which is what the template uses.
-- `Freight Ex GST` (fees and levies, `0.00` when none), `Total GST` and `Total Inc GST` are the
-  invoice's printed figures, repeated on every line, so Tower can check its total against them.
-  Quantity × Cost Ex GST + freight adds up to the printed ex-GST total.
+- `Freight Inc GST` (fees, levies and card surcharges **including GST**, `0.00` when none),
+  `Total GST` and `Total Inc GST` are the invoice's printed figures, repeated on every line.
+  Tower's "Freight" box adds the amount as given to the invoice total and takes 1/11 of it as
+  GST, so it must include GST (a Campbells surcharge given as $3.29 ex GST left Tower 33c short).
+  Quantity × Cost Inc GST + freight adds up to the printed total.
+- **Rounding adjustment:** 4 dp unit costs can leave Tower's total a cent off the printed one
+  (60.82 × 1.1 ÷ 24 = 2.787583… is written as 2.7876). The app then nudges the unit cost of the
+  line with the largest quantity by 0.0001 at a time until Tower's total (quantity × Cost Price,
+  unrounded, plus Freight) lands exactly on the printed total. Only gaps under 5 cents are
+  adjusted; anything bigger is a real mistake and blocks the CSV.
 - One file per invoice, named `<invoice_number>.csv`.
 
 This format is enforced by `invoice_extractor/tower_csv.py` (the only module that writes CSV),
@@ -94,7 +101,7 @@ card; a FAIL disables the **Download Tower CSV** button.
 | Unit prices: quantity × unit price = printed line total, within 1 cent | FAIL | yes |
 | Values found in PDF: every item code, barcode and quantity is on its line in the PDF text | FAIL | yes |
 | Required fields: invoice number, date, and description/qty/cost on every row | FAIL | yes |
-| CSV adds up for Tower: quantity × unit cost in the CSV (+ fees) = printed totals, ex and inc GST, within $0.05 | FAIL | yes |
+| CSV adds up for Tower: quantity × unit cost in the CSV (+ fees) = printed total to the cent (inc GST), and within $0.05 ex GST | FAIL | yes |
 | Barcodes for Tower: every row has a barcode, for suppliers Tower arrives by barcode | FAIL | yes |
 | Barcode check digits (EAN-8, UPC-A, EAN-13, GTIN-14) | WARN | no |
 | Duplicate lines (same code + qty + cost on adjacent rows) | WARN | no |

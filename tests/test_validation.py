@@ -12,8 +12,10 @@ import pytest
 
 from invoice_extractor.models import RawInvoice, Status
 from invoice_extractor.pdf_text import extract_text
+from invoice_extractor.pipeline import invoice_totals_for_csv
 from invoice_extractor.profiles import get_profile
 from invoice_extractor.profiles.distributors import DistributorsProfile
+from invoice_extractor.rounding import balance_to_printed_total
 from invoice_extractor.tower_csv import TowerRow
 from invoice_extractor.validation import (
     CHECK_CSV_TOTALS,
@@ -290,7 +292,9 @@ def test_all_shipped_passes(distributors_answer: dict[str, Any]) -> None:
 def test_csv_totals_fail_when_a_unit_cost_is_wrong(distributors_raw) -> None:
     """A wrong pack size or unit cost shows up as the CSV not adding up, for any supplier."""
     profile = get_profile("distributors")
-    rows = profile.to_tower_rows(distributors_raw)
+    rows, _ = balance_to_printed_total(
+        profile.to_tower_rows(distributors_raw), invoice_totals_for_csv(distributors_raw, profile)
+    )
     assert check_csv_totals(distributors_raw, rows, profile).status is Status.PASS
 
     first = rows[0]

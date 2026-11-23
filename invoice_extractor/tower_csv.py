@@ -38,7 +38,7 @@ TOWER_COLUMNS: tuple[str, ...] = (
     "RRP",
     "Barcode",
     "Cost Ex GST",
-    "Freight Ex GST",
+    "Freight Inc GST",
     "Total GST",
     "Total Inc GST",
 )
@@ -78,7 +78,7 @@ class TowerRow:
 class InvoiceTotals:
     """Whole-invoice figures written on every line. None is written as a blank."""
 
-    freight_ex_gst: Decimal | None = None  # fees and levies, e.g. a fuel levy; 0 when none
+    freight_inc_gst: Decimal | None = None  # fees and levies incl. GST, e.g. a surcharge; 0 if none
     gst: Decimal | None = None
     total_inc_gst: Decimal | None = None
 
@@ -124,7 +124,7 @@ def totals_to_fields(totals: InvoiceTotals | None) -> list[str]:
     if totals is None:
         totals = InvoiceTotals()
     return [
-        format_optional_money(totals.freight_ex_gst),
+        format_optional_money(totals.freight_inc_gst),
         format_optional_money(totals.gst),
         format_optional_money(totals.total_inc_gst),
     ]

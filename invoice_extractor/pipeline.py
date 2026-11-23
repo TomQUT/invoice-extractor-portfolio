@@ -17,8 +17,9 @@ from invoice_extractor.llm_client import InvoiceReader
 from invoice_extractor.models import ConversionResult, RawInvoice
 from invoice_extractor.pdf_text import PdfSource, extract_text
 from invoice_extractor.profiles.base import InvoiceProfile
+from invoice_extractor.rounding import balance_to_printed_total
 from invoice_extractor.tower_csv import InvoiceTotals, TowerRow
-from invoice_extractor.validation import conversion_failed, run_all_checks
+from invoice_extractor.validation import conversion_failed, rounding_adjusted, run_all_checks
 
 DEFAULT_SOURCE_NAME = "invoice.pdf"
 
@@ -65,16 +66,23 @@ def invoice_totals_for_csv(raw: RawInvoice, profile: InvoiceProfile) -> InvoiceT
     if total_ex_gst is not None and total_inc_gst is not None:
         gst = total_inc_gst - total_ex_gst
 
+    # Tower's "Freight" box takes the amount including GST: it adds it to the invoice total
+    # as given and takes 1/11 of it as GST. Fall back to the ex-GST figure only if no
+    # inc-GST one is printed.
     fees: list = []
     for charge in raw.charges:
-        try:
-            amount = parse_optional_decimal(charge.total_ex_gst, f"charge {charge.description}")
-        except ValidationFailed:
-            amount = None
+        amount = None
+        for text in (charge.total_inc_gst, charge.total_ex_gst):
+            try:
+                amount = parse_optional_decimal(text, f"charge {charge.description}")
+            except ValidationFailed:
+                amount = None
+            if amount is not None:
+                break
         if amount is not None:
             fees.append(amount)
     return InvoiceTotals(
-        freight_ex_gst=sum_decimals(fees),
+        freight_inc_gst=sum_decimals(fees),
         gst=gst,
         total_inc_gst=total_inc_gst,
     )
@@ -93,9 +101,14 @@ def convert_text(
     if mapping_error is None:
         rows, mapping_error = add_lookup_barcodes(rows, profile, lookup)
 
+    totals = invoice_totals_for_csv(raw, profile)
+    rows, adjustments = balance_to_printed_total(rows, totals)
+
     checks = run_all_checks(raw, rows, pdf_text, profile)
     if mapping_error is not None:
         checks.insert(0, conversion_failed(mapping_error))
+    if adjustments:
+        checks.append(rounding_adjusted([change.describe() for change in adjustments]))
 
     return ConversionResult(
         source_name=source_name,
@@ -103,7 +116,7 @@ def convert_text(
         raw=raw,
         rows=rows,
         checks=checks,
-        totals=invoice_totals_for_csv(raw, profile),
+        totals=totals,
     )
 
 

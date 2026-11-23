@@ -289,7 +289,7 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
     download = client.get(card["download_url"])
     assert download.status_code == 200
     assert 'filename="90001.csv"' in download.headers["Content-Disposition"]
-    assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022,5.0000,1.00,3.36,37.00\r\n" in (
+    assert b",009002,FAKE SPRAY 250ML,2,5.5000,,2000000000022,5.0000,1.10,3.36,37.00\r\n" in (
         download.data
     )
 

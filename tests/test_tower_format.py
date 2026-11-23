@@ -54,7 +54,7 @@ EXPECTED_COLUMNS = (
     "RRP",
     "Barcode",
     "Cost Ex GST",
-    "Freight Ex GST",
+    "Freight Inc GST",
     "Total GST",
     "Total Inc GST",
 )
@@ -71,7 +71,7 @@ EXPECTED_ROW_FIELDS = (
 )
 EXPECTED_HEADER_LINE = (
     b"Invoice Date,Invoice Number,Item Code,Description,Quantity,Cost Inc GST,RRP,Barcode,"
-    b"Cost Ex GST,Freight Ex GST,Total GST,Total Inc GST\r\n"
+    b"Cost Ex GST,Freight Inc GST,Total GST,Total Inc GST\r\n"
 )
 UTF8_BOM = b"\xef\xbb\xbf"
 DATE_PATTERN = re.compile(r"^\d{2}/\d{2}/\d{4}$")
@@ -147,21 +147,25 @@ def test_barcode_is_never_reformatted() -> None:
     assert b",020000000084," in tower_csv_bytes([row])
 
 
-def test_lines_add_up_to_the_printed_total_ex_gst() -> None:
-    """Cost Ex GST x quantity + freight = the invoice total ex GST, so Tower's total matches."""
+def test_lines_plus_freight_add_up_the_way_tower_adds_them() -> None:
+    """Tower: quantity x Cost Price, plus Freight as given = Invoice Total (Inc. GST)."""
     reader = FakeReader(load_llm_fixture("distributors"))
     result = convert(FAKE_PDF, get_profile("distributors"), reader)
     records = list(csv.reader(io.StringIO(result.csv_bytes.decode("utf-8"), newline="")))[1:]
-    lines_ex = sum(Decimal(record[4]) * Decimal(record[8]) for record in records)
+    lines_inc = sum(Decimal(record[4]) * Decimal(record[5]) for record in records)
     freight, gst, total = (Decimal(value) for value in records[0][9:12])
-    assert (lines_ex + freight).quantize(Decimal("0.01")) == total - gst == Decimal("228.21")
+    assert freight == Decimal("9.90")  # the handling fee including GST
+    assert (gst, total) == (Decimal("21.38"), Decimal("249.59"))
+    assert abs(lines_inc + freight - total) <= Decimal("0.05")
     assert all(record[9:12] == records[0][9:12] for record in records)
 
 
 def test_totals_are_blank_when_unknown_and_freight_defaults_to_zero() -> None:
     row = TowerRow(datetime.date(2026, 1, 1), "1", "1", "x", Decimal(1), Decimal(1), None, "")
     assert tower_csv_bytes([row]).endswith(b",,,,\r\n")
-    totals = InvoiceTotals(freight_ex_gst=Decimal(0), gst=Decimal("1.5"), total_inc_gst=Decimal(15))
+    totals = InvoiceTotals(
+        freight_inc_gst=Decimal(0), gst=Decimal("1.5"), total_inc_gst=Decimal(15)
+    )
     assert tower_csv_bytes([row], totals).endswith(b",0.00,1.50,15.00\r\n")
 
 

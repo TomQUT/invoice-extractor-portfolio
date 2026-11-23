@@ -16,6 +16,8 @@ from invoice_extractor.profiles.base import InvoiceProfile
 from invoice_extractor.tower_csv import TowerRow, format_cost, format_money
 
 TOTALS_TOLERANCE = Decimal("0.05")
+# Tower rounds its invoice total to cents, so the CSV's inc-GST total must be within half a cent.
+TOWER_TOTAL_TOLERANCE = Decimal("0.005")
 # quantity x unit price vs. printed line total: allows the supplier's rounding to cents.
 LINE_PRICE_TOLERANCE = Decimal("0.01")
 GTIN_LENGTHS: tuple[int, ...] = (8, 12, 13, 14)  # EAN-8, UPC-A, EAN-13, GTIN-14
@@ -36,6 +38,7 @@ CHECK_CONVERSION = "Convert lines"
 CHECK_BARCODES_PRESENT = "Barcodes for Tower"
 CHECK_UNIT_PRICES = "Unit prices match line totals"
 CHECK_CSV_TOTALS = "CSV adds up for Tower"
+CHECK_ROUNDING = "Rounding adjustment"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -166,6 +169,9 @@ def check_csv_totals(
     all_match = True
     for label, calculated, printed in comparisons:
         matches, detail = compare_total(label, calculated, printed)
+        if label == "Inc GST":
+            # What Tower shows as Invoice Total (Inc. GST): must round to the printed cents.
+            matches = abs(calculated - printed) < TOWER_TOTAL_TOLERANCE
         details.append(detail.replace("lines add up", "CSV adds up"))
         all_match = all_match and matches
     if all_match:
@@ -523,6 +529,16 @@ def check_unshipped_lines(raw: RawInvoice) -> ValidationResult:
             tuple(unshipped),
         )
     return ValidationResult(CHECK_UNSHIPPED, Status.PASS, "Every line was supplied.")
+
+
+def rounding_adjusted(changes: list[str]) -> ValidationResult:
+    """Lists unit costs nudged by a fraction of a cent so Tower's total is exact."""
+    return ValidationResult(
+        CHECK_ROUNDING,
+        Status.PASS,
+        "Unit costs were nudged by a fraction of a cent so Tower's total matches exactly.",
+        tuple(changes),
+    )
 
 
 def conversion_failed(message: str) -> ValidationResult:
