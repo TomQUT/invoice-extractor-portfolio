@@ -21,3 +21,6 @@ ignore = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# "tower" tests check the shop's Tower data, not the app: run them with  pytest -m tower
+addopts = "-m 'not tower'"
+markers = ["tower: checks the shop's Tower data against the invoices (not the app itself)"]

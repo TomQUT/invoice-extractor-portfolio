@@ -3,8 +3,8 @@
 These are the checks that were done by hand while building the app: run each real Coca-Cola and
 Campbell's invoice through the whole pipeline with the starting barcode lists, make sure nothing
 blocks the CSV, that no product is missing a barcode, that Tower's own sum (quantity x
-"Cost Price" + "Freight") lands exactly on the printed total, and that each product's Tax Group
-in Tower (tests/fixtures/tower_tax_groups.json) follows the GST the supplier charges.
+"Cost Price" + "Freight") lands exactly on the printed total. Whether Tower's Tax Groups follow
+the invoices is checked by test_tower_tax_groups_match_the_invoices (marked "tower").
 See tests/fixtures/real/README.md.
 """
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -124,48 +123,15 @@ def test_gst_in_the_csv_matches_the_printed_gst(case: Path, lookups) -> None:
     assert abs(lines_gst + freight_gst - Decimal(records[0][TOTAL_GST])) <= GST_TOLERANCE
 
 
-TAX_GROUPS_FILE = TESTS_DIR / "fixtures" / "tower_tax_groups.json"
+@pytest.mark.tower
+def test_tower_tax_groups_match_the_invoices() -> None:
+    """Tower's Tax Group for every product must follow the invoice (the source of truth).
 
-
-@pytest.fixture(scope="module")
-def tower_tax_groups() -> dict[str, dict[str, str]]:
-    return json.loads(TAX_GROUPS_FILE.read_text(encoding="utf-8"))
-
-
-def test_every_starting_barcode_is_in_tower(tower_tax_groups) -> None:
-    """A product Tower doesn't have can't be arrived by barcode."""
-    lookups = starting_lookups()
-    known = set(tower_tax_groups)
-    missing = sorted(
-        f"{supplier} {code} {entry.barcode}"
-        for supplier, entries in lookups.items()
-        for code, entry in entries.items()
-        if entry.barcode and entry.barcode not in known
-    )
-    assert not missing, (
-        "Not in Tower (add them in Tower, then refresh with "
-        f"python tests/make_tower_tax_groups.py <Tower export>): {missing}"
-    )
-
-
-@pytest.mark.parametrize("case", REAL_CASES, ids=lambda case: case.stem)
-def test_tower_tax_groups_match_what_the_supplier_charges(
-    case: Path, lookups, tower_tax_groups
-) -> None:
-    """Each product's Tax Group in Tower must follow the supplier: GST charged -> "GST".
-
-    A mismatch makes Tower's "GST Total (calculated)" differ from the invoice, and the product
-    charges the wrong GST at the till. Fix it in Tower (Stock -> Stock Screen -> Tax Group), then
-    refresh tests/fixtures/tower_tax_groups.json from a new Tower export.
+    Marked "tower": it checks the shop's Tower data, not the app, so it's left out of the normal
+    run and GitHub reports it separately without blocking the image. Run it with
+    pytest -m tower, or see the list with python tests/report_tower_tax_groups.py.
     """
-    wrong = []
-    for record in csv_records(convert_case(case, lookups)):
-        supplier_charges_gst = Decimal(record[COST_PRICE]) > Decimal(record[COST_EX_GST])
-        expected = "GST" if supplier_charges_gst else "GST Free"
-        tower = tower_tax_groups.get(record[BARCODE], {})
-        if tower.get("tax_group") != expected:
-            wrong.append(
-                f"{tower.get('tower_name', record[3])} ({record[BARCODE]}): Tower has "
-                f"{tower.get('tax_group', 'no product')}, supplier charges {expected}"
-            )
-    assert not wrong, "Change the Tax Group in Tower: " + "; ".join(wrong)
+    from tests.report_tower_tax_groups import report, tax_group_mismatches
+
+    mismatches = tax_group_mismatches()
+    assert not mismatches, report(mismatches)

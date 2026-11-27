@@ -65,6 +65,27 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://invoice:ci@localhost:5432/invoices_test
         run: pytest -q -rs
 
+  tower:
+    name: Tower matches the invoices
+    # Tower data, not the app: a mismatch is reported here but never blocks the image.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Tax Groups to change in Tower
+        shell: bash
+        run: python tests/report_tower_tax_groups.py | tee -a "$GITHUB_STEP_SUMMARY"
+
   image:
     name: Build and push Docker image
     needs: checks
