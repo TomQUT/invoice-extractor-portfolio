@@ -1,5 +1,5 @@
 -r requirements.txt
 pytest>=8.0
 reportlab>=4.0
-ruff>=0.5
-black>=24.0
+ruff==0.17.6
+black==26.10.1

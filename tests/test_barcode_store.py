@@ -1,8 +1,6 @@
-"""SQLite barcode store: first-run copy from CSV, validation, leading zeros, duplicates."""
+"""Barcode store: validation, leading zeros, duplicates (SQLite locally, PostgreSQL in CI)."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 
@@ -10,54 +8,10 @@ from invoice_extractor.barcode_lookup import LookupEntry
 from invoice_extractor.errors import ValidationFailed
 from web.barcode_store import BarcodeStore
 
-CSV_TEXT = (
-    "Supplier Code,Barcode,Split Into,Description,Tower Item,Note\n"
-    "001201,2000000000015,,FAKE COLA,COLA 600ML,\n"
-    "009100,2000000000022,10,FAKE SMOKES 200X20,,carton\n"
-    "009101,,,FAKE WATER,,scan it\n"
-)
-
 
 @pytest.fixture
-def store(tmp_path: Path) -> BarcodeStore:
-    return BarcodeStore(tmp_path / "invoices.db")
-
-
-def write_csv(folder: Path, text: str = CSV_TEXT) -> Path:
-    path = folder / "coke_barcodes.csv"
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def test_seed_copies_the_csv_once(store: BarcodeStore, tmp_path: Path) -> None:
-    path = write_csv(tmp_path)
-    assert store.seed_from_csv("coke", path) == 3
-    assert store.lookup("coke") == {
-        "001201": LookupEntry("2000000000015"),
-        "009100": LookupEntry("2000000000022", 10),
-        "009101": LookupEntry(""),
-    }
-    entry = store.get("coke", "001201")
-    assert entry is not None and entry.tower_item == "COLA 600ML"
-
-    # Later edits to the CSV are ignored: the database is the list that counts now.
-    write_csv(tmp_path, CSV_TEXT.replace("2000000000015", "2000000000039"))
-    assert store.seed_from_csv("coke", path) is None
-    assert store.lookup("coke")["001201"].barcode == "2000000000015"
-
-
-def test_seed_waits_for_a_file_and_skips_a_broken_one(store: BarcodeStore, tmp_path: Path) -> None:
-    path = tmp_path / "coke_barcodes.csv"
-    assert store.seed_from_csv("coke", path) is None
-    assert not store.is_seeded("coke")
-
-    path.write_text("Supplier Code,Barcode\n001201,9.30068E+12\n", encoding="utf-8")
-    with pytest.raises(ValidationFailed, match="Excel"):
-        store.seed_from_csv("coke", path)
-    assert not store.is_seeded("coke")
-
-    write_csv(tmp_path)
-    assert store.seed_from_csv("coke", path) == 3
+def store(engine) -> BarcodeStore:
+    return BarcodeStore(engine)
 
 
 def test_suppliers_are_kept_apart(store: BarcodeStore) -> None:
@@ -140,7 +94,7 @@ def test_quick_add_keeps_existing_details(store: BarcodeStore) -> None:
     assert store.lookup("campbells") == {"158549": LookupEntry("9327329016668", 10)}
 
 
-def test_store_survives_reopening(tmp_path: Path) -> None:
-    BarcodeStore(tmp_path / "db.sqlite").save("coke", "001201", "2000000000015")
-    reopened = BarcodeStore(tmp_path / "db.sqlite")
+def test_store_survives_reopening(engine) -> None:
+    BarcodeStore(engine).save("coke", "001201", "2000000000015")
+    reopened = BarcodeStore(engine)
     assert reopened.lookup("coke") == {"001201": LookupEntry("2000000000015")}

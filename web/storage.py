@@ -1,33 +1,17 @@
-"""SQLite store for finished Tower CSVs, so downloads and history survive a restart.
+"""Finished Tower CSVs, kept in the database so downloads and history survive a restart.
 
 Only the finished CSV and a few header fields are stored. Uploaded PDFs are never saved.
-One connection per call keeps it safe under the multi-threaded production server.
 """
 
 from __future__ import annotations
 
 import secrets
-import sqlite3
-from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS conversions (
-    token          TEXT PRIMARY KEY,
-    created_at     TEXT NOT NULL,
-    supplier       TEXT NOT NULL,
-    source_name    TEXT NOT NULL,
-    invoice_number TEXT,
-    invoice_date   TEXT,
-    total_inc_gst  TEXT,
-    filename       TEXT NOT NULL,
-    content        BLOB NOT NULL
-);
-CREATE INDEX IF NOT EXISTS conversions_created_at ON conversions (created_at);
-"""
-BUSY_TIMEOUT_SECONDS = 10
+from sqlalchemy import Engine, select
+
+from web.database import conversions
 
 
 @dataclass(frozen=True)
@@ -44,18 +28,28 @@ class StoredConversion:
     filename: str
 
 
+HISTORY_COLUMNS = (
+    conversions.c.token,
+    conversions.c.created_at,
+    conversions.c.supplier,
+    conversions.c.source_name,
+    conversions.c.invoice_number,
+    conversions.c.invoice_date,
+    conversions.c.total_inc_gst,
+    conversions.c.filename,
+)
+
+
+def now_text() -> str:
+    # Microseconds keep the newest-first order exact for CSVs saved in the same second.
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
 class CsvStore:
-    """Finished CSVs keyed by a random download token, kept in a SQLite file."""
+    """Finished CSVs keyed by a random download token."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as connection, connection:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.executescript(SCHEMA)
-
-    def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
 
     def add(
         self,
@@ -70,53 +64,49 @@ class CsvStore:
     ) -> str:
         """Store a CSV and return its download token."""
         token = secrets.token_urlsafe(16)
-        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with closing(self._connect()) as connection, connection:
+        with self.engine.begin() as connection:
             connection.execute(
-                "INSERT INTO conversions (token, created_at, supplier, source_name,"
-                " invoice_number, invoice_date, total_inc_gst, filename, content)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    token,
-                    created_at,
-                    supplier,
-                    source_name,
-                    invoice_number,
-                    invoice_date,
-                    total_inc_gst,
-                    filename,
-                    content,
-                ),
+                conversions.insert().values(
+                    token=token,
+                    created_at=now_text(),
+                    supplier=supplier,
+                    source_name=source_name,
+                    invoice_number=invoice_number,
+                    invoice_date=invoice_date,
+                    total_inc_gst=total_inc_gst,
+                    filename=filename,
+                    content=content,
+                )
             )
         return token
 
     def get(self, token: str) -> tuple[str, bytes] | None:
         """Return (filename, content) or None if the token is unknown or was pruned."""
-        with closing(self._connect()) as connection:
+        with self.engine.connect() as connection:
             row = connection.execute(
-                "SELECT filename, content FROM conversions WHERE token = ?", (token,)
-            ).fetchone()
+                select(conversions.c.filename, conversions.c.content).where(
+                    conversions.c.token == token
+                )
+            ).first()
         if row is None:
             return None
-        return row[0], bytes(row[1])
+        return row.filename, bytes(row.content)
 
     def recent(self, limit: int) -> list[StoredConversion]:
         """Newest conversions first."""
-        with closing(self._connect()) as connection:
+        with self.engine.connect() as connection:
             rows = connection.execute(
-                "SELECT token, created_at, supplier, source_name, invoice_number,"
-                " invoice_date, total_inc_gst, filename FROM conversions"
-                " ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+                select(*HISTORY_COLUMNS).order_by(conversions.c.created_at.desc()).limit(limit)
+            ).all()
         return [StoredConversion(*row) for row in rows]
 
     def prune(self, keep_days: int) -> int:
         """Delete conversions older than keep_days. Returns how many were removed."""
         cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
-        with closing(self._connect()) as connection, connection:
-            cursor = connection.execute(
-                "DELETE FROM conversions WHERE created_at < ?",
-                (cutoff.isoformat(timespec="seconds"),),
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                conversions.delete().where(
+                    conversions.c.created_at < cutoff.isoformat(timespec="seconds")
+                )
             )
-        return cursor.rowcount
+        return result.rowcount

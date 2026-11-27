@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 
 from invoice_extractor.models import RawInvoice
 from invoice_extractor.profiles.base import InvoiceProfile
+from web.database import make_engine, metadata, prepare_database, sqlite_url
 
 TESTS_DIR = Path(__file__).resolve().parent
 FIXTURES_DIR = TESTS_DIR / "fixtures"
@@ -55,17 +59,42 @@ def fake_pdf_bytes() -> bytes:
     return FAKE_PDF.read_bytes()
 
 
-@pytest.fixture(autouse=True)
-def isolated_lookup_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
-    """Point barcode lookups at an empty folder so a real lookups/ file never affects tests."""
-    folder = tmp_path_factory.mktemp("lookups")
-    monkeypatch.setenv("INVOICE_LOOKUP_DIR", str(folder))
-    return folder
+TEST_DATABASE_URL_VARIABLE = "TEST_DATABASE_URL"
 
 
 @pytest.fixture(autouse=True)
-def isolated_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Every test gets its own SQLite file, so tests never touch data/invoices.db."""
-    database = tmp_path / "invoices.db"
-    monkeypatch.setenv("DATABASE_PATH", str(database))
-    return database
+def database_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Every test gets an empty database and no starting barcodes.
+
+    Locally that is a fresh SQLite file. When TEST_DATABASE_URL is set (CI's PostgreSQL service)
+    that database is emptied first, so the same tests prove the app works on PostgreSQL.
+    """
+    url = os.environ.get(TEST_DATABASE_URL_VARIABLE, "").strip()
+    if url:
+        engine = create_engine(url, poolclass=NullPool)
+        metadata.drop_all(engine)
+        engine.dispose()
+        # One connection per use, so dozens of test apps don't exhaust PostgreSQL.
+        monkeypatch.setattr(
+            "web.app.make_engine",
+            lambda database_url: create_engine(database_url, poolclass=NullPool),
+        )
+    else:
+        url = sqlite_url(tmp_path / "invoices.db")
+    monkeypatch.setenv("DATABASE_URL", url)
+    empty_seed = tmp_path / "empty_seed.sql"
+    empty_seed.write_text("", encoding="utf-8")
+    monkeypatch.setenv("BARCODE_SEED_FILE", str(empty_seed))
+    return url
+
+
+@pytest.fixture
+def engine(database_url: str):
+    """A ready database (tables created, no starting barcodes) for store tests."""
+    if database_url.startswith("sqlite"):
+        engine = make_engine(database_url)
+    else:
+        engine = create_engine(database_url, poolclass=NullPool)
+    prepare_database(engine, Path(os.environ["BARCODE_SEED_FILE"]))
+    yield engine
+    engine.dispose()

@@ -1,8 +1,10 @@
 """Small Flask web app: pick the invoice type, drop PDFs, preview, download the Tower CSV.
 
 Uploaded PDFs are processed in memory and never written to disk. Converted CSVs and the barcode
-lookups are saved in a SQLite file (data/invoices.db by default), so downloads, the history list
-and barcodes survive a restart. There is no login: run it on a trusted network only.
+lists are saved in the database (PostgreSQL in the shop, set by DATABASE_URL; a local SQLite file
+otherwise), so downloads, the history list and barcodes survive a restart. The database is made
+ready (tables, starting barcodes) before the app serves. There is no login: run it on a trusted
+network only.
 
 Run from the project folder:  python -m web.app      (development server)
                               python -m web.serve    (production server, Waitress)
@@ -21,7 +23,6 @@ from typing import Any
 from dotenv import load_dotenv
 from flask import Flask, Response, abort, jsonify, render_template, request
 
-from invoice_extractor.barcode_lookup import lookup_path
 from invoice_extractor.conversions import parse_optional_decimal
 from invoice_extractor.errors import InvoiceExtractorError, ValidationFailed
 from invoice_extractor.llm_client import DeepSeekClient, InvoiceReader, LLMSettings
@@ -30,12 +31,18 @@ from invoice_extractor.pipeline import convert
 from invoice_extractor.profiles import PROFILES, InvoiceProfile, get_profile
 from invoice_extractor.tower_csv import ROW_COLUMNS, format_money, row_to_fields
 from web.barcode_store import BarcodeStore
+from web.database import (
+    SEED_FILE,
+    check_database,
+    database_url_from_environment,
+    make_engine,
+    prepare_database,
+)
 from web.storage import CsvStore
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5000
-DEFAULT_DATABASE_PATH = PROJECT_DIR / "data" / "invoices.db"
 DEFAULT_KEEP_DAYS = 365  # converted CSVs older than this are deleted when the app starts
 HISTORY_LIMIT = 50  # how many past conversions the page lists
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB for a whole batch
@@ -60,15 +67,6 @@ SUPPLIER_LOGOS = {
 }
 
 ReaderFactory = Callable[[], InvoiceReader]
-
-
-def database_path_from_environment() -> Path:
-    """DATABASE_PATH in .env overrides the default data/invoices.db (relative to the project)."""
-    configured = os.environ.get("DATABASE_PATH")
-    if not configured:
-        return DEFAULT_DATABASE_PATH
-    path = Path(configured)
-    return path if path.is_absolute() else PROJECT_DIR / path
 
 
 def keep_days_from_environment() -> int:
@@ -147,16 +145,10 @@ def missing_barcodes(result: ConversionResult, profile: InvoiceProfile) -> list[
     return missing
 
 
-def seed_barcodes(store: BarcodeStore, logger: Any) -> None:
-    """First run: copy each supplier's lookups/<id>_barcodes.csv into the database."""
-    for profile in barcode_suppliers():
-        try:
-            copied = store.seed_from_csv(profile.id, lookup_path(profile.id))
-        except InvoiceExtractorError as error:
-            logger.warning("Could not load the %s barcode list: %s", profile.display_name, error)
-            continue
-        if copied is not None:
-            logger.info("Loaded %d %s barcodes from the CSV.", copied, profile.display_name)
+def seed_file_from_environment() -> Path:
+    """BARCODE_SEED_FILE overrides db/seed_barcodes.sql (tests point it at an empty file)."""
+    configured = os.environ.get("BARCODE_SEED_FILE", "").strip()
+    return Path(configured) if configured else SEED_FILE
 
 
 def barcode_export_csv(store: BarcodeStore, supplier: str) -> bytes:
@@ -241,18 +233,29 @@ def result_card(
 
 
 def create_app(
-    reader_factory: ReaderFactory | None = None, database_path: Path | None = None
+    reader_factory: ReaderFactory | None = None, database_url: str | None = None
 ) -> Flask:
-    """Application factory. Tests pass a fake reader_factory so no API calls are made."""
+    """Application factory. Tests pass a fake reader_factory so no API calls are made.
+
+    The database is made ready first: the app waits for it, creates missing tables and loads
+    the starting barcode lists into a new database, then starts serving.
+    """
     load_dotenv(PROJECT_DIR / ".env")
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
-    database = database_path or database_path_from_environment()
-    csv_store = CsvStore(database)
+    engine = make_engine(database_url or database_url_from_environment())
+    prepare_database(engine, seed_file_from_environment())
+    csv_store = CsvStore(engine)
     csv_store.prune(keep_days_from_environment())
-    barcode_store = BarcodeStore(database)
-    seed_barcodes(barcode_store, app.logger)
+    barcode_store = BarcodeStore(engine)
     make_reader = reader_factory or default_reader_factory
+
+    @app.get("/healthz")
+    def health() -> tuple[Response, int]:
+        """For Docker's health check: the app is up and the database answers."""
+        if check_database(engine):
+            return jsonify({"status": "ok"}), 200
+        return jsonify({"status": "database unavailable"}), 503
 
     @app.get("/")
     def index() -> str:

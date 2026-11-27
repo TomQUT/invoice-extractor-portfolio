@@ -1,0 +1,52 @@
+# The invoice app and its database, as one stack.
+#
+#   docker compose up -d            start (or update after `docker compose pull`)
+#   docker compose logs -f          watch the logs
+#
+# Works as a Portainer stack too: paste this file and set the variables below under the stack's
+# Environment variables instead of using a .env file. 
+#
+# Variables:
+#   POSTGRES_PASSWORD   required. Letters and digits only (it goes inside a URL).
+#   DEEPSEEK_API_KEY    needed for The Distributors invoices.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: invoice-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: invoices
+      POSTGRES_USER: invoice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      # The saved CSVs and the barcode lists. Back this up; never delete it.
+      - invoice-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U invoice -d invoices"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # No ports: only the app talks to the database, over the stack's private network.
+
+  app:
+    image: ghcr.io/<owner>/invoice-extractor:latest
+    container_name: invoice-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Shop network only: never forward this port on the router (the app has no login).
+      - "5000:5000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://invoice:${POSTGRES_PASSWORD}@db:5432/invoices
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # Optional:
+      # DEEPSEEK_MODEL: deepseek-flash
+      # KEEP_DAYS: "365"
+    volumes:
+      - invoice-logs:/app/logs
+
+volumes:
+  invoice-db:
+  invoice-logs:

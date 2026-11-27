@@ -152,12 +152,24 @@ def unexpected_api_call() -> None:
     raise AssertionError("Local invoice readers do not use DeepSeek")
 
 
-FAKE_COKE_LOOKUP = (
-    "Supplier Code,Barcode,Description\r\n"
-    "001201,2000000000015,600 PET X24 FAKE COLA\r\n"
-    "001202,2000000000022,375 CAN IB24 FAKE WATER\r\n"
-    "001203,2000000000039,375 CAN 2X10 FAKE GINGER ZERO SUGAR\r\n"
-)
+FAKE_COKE_BARCODES = [
+    {"supplier_code": "001201", "barcode": "2000000000015"},
+    {"supplier_code": "001202", "barcode": "2000000000022"},
+    {"supplier_code": "001203", "barcode": "2000000000039"},
+]
+
+
+def save_barcode(client, supplier: str, **payload: Any):
+    return client.post(f"/api/barcodes/{supplier}", json=payload)
+
+
+def app_with_barcodes(supplier: str, entries: list[dict[str, Any]]):
+    """A test client whose database already holds these barcodes."""
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    for entry in entries:
+        response = save_barcode(client, supplier, **entry)
+        assert response.status_code == 200, response.get_json()
+    return client
 
 
 def test_coke_upload_without_barcodes_is_blocked() -> None:
@@ -179,9 +191,8 @@ def test_coke_upload_without_barcodes_is_blocked() -> None:
     assert card["missing_barcodes"][0]["description"] == "600 PET X24 FAKE COLA"
 
 
-def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
-    (isolated_lookup_dir / "coke_barcodes.csv").write_text(FAKE_COKE_LOOKUP, encoding="utf-8")
-    client = create_app(reader_factory=unexpected_api_call).test_client()
+def test_coke_web_upload_uses_local_reader() -> None:
+    client = app_with_barcodes("coke", FAKE_COKE_BARCODES)
 
     response = upload(client, [(pdf_from_layout_fixture("coke"), "coke.pdf")], invoice_type="coke")
     assert response.status_code == 200
@@ -213,11 +224,10 @@ def test_coke_web_upload_uses_local_reader(isolated_lookup_dir) -> None:
     assert expected_line in download.data
 
 
-FAKE_CAMPBELLS_LOOKUP = (
-    "Supplier Code,Barcode,Split Into,Description\r\n"
-    "009001,2000000000015,,FAKE CHIPS 50GM\r\n"
-    "009002,2000000000022,,FAKE SPRAY 250ML\r\n"
-)
+FAKE_CAMPBELLS_BARCODES = [
+    {"supplier_code": "009001", "barcode": "2000000000015"},
+    {"supplier_code": "009002", "barcode": "2000000000022"},
+]
 
 
 def test_campbells_upload_without_barcodes_is_blocked() -> None:
@@ -229,10 +239,9 @@ def test_campbells_upload_without_barcodes_is_blocked() -> None:
     assert card["blocked"] is True
 
 
-def test_campbells_split_into_turns_a_case_into_units(isolated_lookup_dir) -> None:
-    lookup = FAKE_CAMPBELLS_LOOKUP.replace(",,FAKE SPRAY", ",3,FAKE SPRAY")
-    (isolated_lookup_dir / "campbells_barcodes.csv").write_text(lookup, encoding="utf-8")
-    client = create_app(reader_factory=unexpected_api_call).test_client()
+def test_campbells_split_into_turns_a_case_into_units() -> None:
+    entries = [dict(FAKE_CAMPBELLS_BARCODES[0]), dict(FAKE_CAMPBELLS_BARCODES[1], split_into="3")]
+    client = app_with_barcodes("campbells", entries)
     response = upload(
         client, [(pdf_from_layout_fixture("campbells"), "campbells.pdf")], invoice_type="campbells"
     )
@@ -248,11 +257,8 @@ def test_campbells_split_into_turns_a_case_into_units(isolated_lookup_dir) -> No
     ]
 
 
-def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lookup_dir) -> None:
-    (isolated_lookup_dir / "campbells_barcodes.csv").write_text(
-        FAKE_CAMPBELLS_LOOKUP, encoding="utf-8"
-    )
-    client = create_app(reader_factory=unexpected_api_call).test_client()
+def test_campbells_web_upload_uses_supplied_stock_and_validates_fees() -> None:
+    client = app_with_barcodes("campbells", FAKE_CAMPBELLS_BARCODES)
 
     pdf = pdf_from_layout_fixture("campbells")
     response = upload(client, [(pdf, "campbells.pdf")], invoice_type="campbells")
@@ -294,10 +300,6 @@ def test_campbells_web_upload_uses_supplied_stock_and_validates_fees(isolated_lo
     )
 
 
-def save_barcode(client, supplier: str, **payload: Any):
-    return client.post(f"/api/barcodes/{supplier}", json=payload)
-
-
 def test_adding_barcodes_unblocks_the_invoice_without_a_restart() -> None:
     client = create_app(reader_factory=unexpected_api_call).test_client()
     pdf = pdf_from_layout_fixture("coke")
@@ -329,29 +331,43 @@ def test_barcodes_survive_a_restart() -> None:
     ]
 
 
-def test_csv_is_copied_in_on_first_start_then_the_database_wins(isolated_lookup_dir) -> None:
-    lookup_file = isolated_lookup_dir / "coke_barcodes.csv"
-    lookup_file.write_text(FAKE_COKE_LOOKUP, encoding="utf-8")
-    client = create_app(reader_factory=unexpected_api_call).test_client()
-    assert len(client.get("/api/barcodes/coke").get_json()["barcodes"]) == 3
+SEED_LINE = (
+    "INSERT INTO barcodes (supplier, code_key, supplier_code, barcode, split_into, description,"
+    " tower_item, note, updated_at) VALUES ('coke', '1201', '001201', '2000000000015', NULL,"
+    " 'FAKE COLA 100% NATURAL: 600ML', 'O''NEILL COLA', '', '2026-01-01T00:00:00+00:00')"
+    " ON CONFLICT (supplier, code_key) DO NOTHING;\n"
+)
 
-    client.delete("/api/barcodes/coke/001201")
-    lookup_file.write_text(FAKE_COKE_LOOKUP.replace("FAKE COLA", "CHANGED"), encoding="utf-8")
+
+def test_starting_barcodes_load_once_and_edits_survive_restarts(tmp_path, monkeypatch) -> None:
+    seed = tmp_path / "seed.sql"
+    seed.write_text("-- starting barcodes\n" + SEED_LINE, encoding="utf-8")
+    monkeypatch.setenv("BARCODE_SEED_FILE", str(seed))
+    client = create_app(reader_factory=unexpected_api_call).test_client()
+    (entry,) = client.get("/api/barcodes/coke").get_json()["barcodes"]
+    assert entry["description"] == "FAKE COLA 100% NATURAL: 600ML"  # % and : kept as text
+    assert entry["tower_item"] == "O'NEILL COLA"
+
+    save_barcode(client, "coke", supplier_code="001201", barcode="2000000000022")
     restarted = create_app(reader_factory=unexpected_api_call).test_client()
-    codes = [
-        entry["supplier_code"]
-        for entry in restarted.get("/api/barcodes/coke").get_json()["barcodes"]
-    ]
-    assert "001201" not in codes
-    assert len(codes) == 2
+    (entry,) = restarted.get("/api/barcodes/coke").get_json()["barcodes"]
+    assert entry["barcode"] == "2000000000022"  # the seed never overwrites an edit
 
 
-def test_broken_csv_does_not_stop_the_app(isolated_lookup_dir) -> None:
-    (isolated_lookup_dir / "coke_barcodes.csv").write_text(
-        "Supplier Code,Barcode\r\n001201,2.00000E+12\r\n", encoding="utf-8"
-    )
+def test_the_real_starting_barcodes_load(monkeypatch) -> None:
+    """db/seed_barcodes.sql loads cleanly (on PostgreSQL too, in CI)."""
+    monkeypatch.delenv("BARCODE_SEED_FILE")
     client = create_app(reader_factory=unexpected_api_call).test_client()
-    assert client.get("/api/barcodes/coke").get_json()["barcodes"] == []
+    for supplier in ("coke", "campbells"):
+        entries = client.get(f"/api/barcodes/{supplier}").get_json()["barcodes"]
+        assert entries, f"no starting barcodes for {supplier}"
+        assert all(entry["barcode"] for entry in entries)
+
+
+def test_health_check_reports_the_database(client) -> None:
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
 
 
 def test_bad_barcode_is_refused_with_a_reason() -> None:

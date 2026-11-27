@@ -5,11 +5,6 @@
 *.xlsx
 invoices/*
 output/*
-lookups/*
-!lookups/README.md
-# Barcode lookups are store data. They are committed only because this repo is PRIVATE.
-# If the repo is ever made public, remove this line and the files from git first.
-!lookups/*_barcodes.csv
 
 # The only allowed exceptions: the FAKE fixture invoice and the golden CSV.
 !tests/fixtures/fake_distributors_invoice.pdf
@@ -25,6 +20,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# --- Local deployment: saved CSV history and server logs ---
+# --- Local development database and server logs ---
 data/
 logs/

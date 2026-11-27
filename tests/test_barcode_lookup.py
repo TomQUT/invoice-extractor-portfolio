@@ -5,23 +5,12 @@ from __future__ import annotations
 import dataclasses
 import datetime
 from decimal import Decimal
-from pathlib import Path
 
-import pytest
-
-from invoice_extractor.barcode_lookup import (
-    LookupEntry,
-    apply_lookup,
-    load_barcode_lookup,
-    lookup_path,
-)
-from invoice_extractor.errors import ValidationFailed
+from invoice_extractor.barcode_lookup import LookupEntry, apply_lookup
 from invoice_extractor.models import RawInvoice, Status
 from invoice_extractor.profiles import get_profile
 from invoice_extractor.tower_csv import TowerRow
 from invoice_extractor.validation import check_barcodes, check_barcodes_present
-
-HEADER = "Supplier Code,Barcode,Description,Note\n"
 
 
 def make_row(item_code: str, barcode: str = "") -> TowerRow:
@@ -35,42 +24,6 @@ def make_row(item_code: str, barcode: str = "") -> TowerRow:
         rrp=None,
         barcode=barcode,
     )
-
-
-def write_lookup(folder: Path, text: str, encoding: str = "utf-8") -> Path:
-    path = folder / "coke_barcodes.csv"
-    path.write_text(text, encoding=encoding)
-    return path
-
-
-def test_lookup_path_uses_profile_id_and_configured_folder(isolated_lookup_dir: Path) -> None:
-    assert lookup_path("coke") == isolated_lookup_dir / "coke_barcodes.csv"
-
-
-def test_missing_file_gives_empty_lookup(tmp_path: Path) -> None:
-    assert load_barcode_lookup(tmp_path / "nope.csv") == {}
-
-
-def test_reads_codes_and_skips_blank_barcodes(tmp_path: Path) -> None:
-    path = write_lookup(tmp_path, HEADER + "001201,2000000000015,COLA,\n001202,,WATER,scan it\n")
-    assert load_barcode_lookup(path) == {"001201": LookupEntry("2000000000015")}
-
-
-def test_accepts_a_file_saved_with_a_bom(tmp_path: Path) -> None:
-    path = write_lookup(tmp_path, HEADER + "001201,2000000000015,COLA,\n", encoding="utf-8-sig")
-    assert load_barcode_lookup(path) == {"001201": LookupEntry("2000000000015")}
-
-
-def test_missing_columns_raise_readable_error(tmp_path: Path) -> None:
-    path = write_lookup(tmp_path, "Code,EAN\n001201,2000000000015\n")
-    with pytest.raises(ValidationFailed, match="needs the columns"):
-        load_barcode_lookup(path)
-
-
-def test_conflicting_duplicate_raises(tmp_path: Path) -> None:
-    text = HEADER + "001201,2000000000015,A,\n001201,2000000000022,B,\n"
-    with pytest.raises(ValidationFailed, match="twice"):
-        load_barcode_lookup(write_lookup(tmp_path, text))
 
 
 def test_fill_only_blank_barcodes() -> None:
@@ -104,9 +57,6 @@ def test_typo_in_lookup_barcode_is_flagged() -> None:
     assert "2000000000016" in result.details[0]
 
 
-SPLIT_HEADER = "Supplier Code,Barcode,Split Into,Description\n"
-
-
 def make_carton_row() -> TowerRow:
     """A cigarette carton as the Campbells profile produces it: 1 unit at the carton price."""
     return TowerRow(
@@ -119,25 +69,6 @@ def make_carton_row() -> TowerRow:
         rrp=Decimal("447.69"),
         barcode="",
     )
-
-
-def test_reads_split_into(tmp_path: Path) -> None:
-    text = SPLIT_HEADER + "009100,2000000000015,10,CARTON\n009101,2000000000022,,SINGLE\n"
-    lookup = load_barcode_lookup(write_lookup(tmp_path, text))
-    assert lookup["009100"] == LookupEntry("2000000000015", 10)
-    assert lookup["009101"] == LookupEntry("2000000000022", None)
-
-
-def test_split_without_barcode_is_kept(tmp_path: Path) -> None:
-    lookup = load_barcode_lookup(write_lookup(tmp_path, SPLIT_HEADER + "009100,,10,CARTON\n"))
-    assert lookup == {"009100": LookupEntry("", 10)}
-
-
-@pytest.mark.parametrize("bad_value", ["2.5", "0", "-3", "ten"])
-def test_bad_split_into_raises(tmp_path: Path, bad_value: str) -> None:
-    path = write_lookup(tmp_path, SPLIT_HEADER + f"009100,2000000000015,{bad_value},CARTON\n")
-    with pytest.raises(ValidationFailed, match="Split Into"):
-        load_barcode_lookup(path)
 
 
 def test_split_turns_a_carton_into_packs() -> None:
@@ -153,19 +84,6 @@ def test_split_keeps_credits_negative() -> None:
     credit = dataclasses.replace(make_carton_row(), quantity=Decimal(-2))
     (row,) = apply_lookup([credit], {"009100": LookupEntry("", 10)})
     assert row.quantity == Decimal(-20)
-
-
-@pytest.mark.parametrize("mangled", ["9.30068E+12", "9.300675E+12", "9300675079655.0"])
-def test_barcode_mangled_by_excel_gives_a_clear_error(tmp_path: Path, mangled: str) -> None:
-    path = write_lookup(tmp_path, HEADER + f"001201,{mangled},COLA,\n")
-    with pytest.raises(ValidationFailed, match="Excel"):
-        load_barcode_lookup(path)
-
-
-def test_barcode_with_letters_is_refused(tmp_path: Path) -> None:
-    path = write_lookup(tmp_path, HEADER + "001201,93OO675079655,COLA,\n")
-    with pytest.raises(ValidationFailed, match="digits only"):
-        load_barcode_lookup(path)
 
 
 def test_codes_match_even_when_excel_dropped_the_leading_zeros() -> None:

@@ -67,8 +67,11 @@ on them. New columns may only be added at the end.
 
 ## Installing it in the shop
 
-The shop install is moving to Docker + Portainer (guide to come). Staff open
-`http://<shop PC address>:5000` in a web browser on any computer in the store.
+Every push to `main` or `test` runs the tests on GitHub Actions; when they pass, GitHub builds
+a Docker image and publishes it to `ghcr.io/<owner>/invoice-extractor` (`:latest` from `main`,
+`:test` from `test`). The shop computer runs that image with Portainer or Docker Compose, using
+[`docker-compose.yml`](docker-compose.yml). Follow the deployment guide (kept out of this copy).
+Staff then open `http://<shop PC address>:5000` in a web browser on any computer in the store.
 
 ## Developer setup
 
@@ -113,7 +116,7 @@ card; a FAIL disables the **Download Tower CSV** button.
 
 Coca-Cola and Campbells invoices print only the supplier's own code (Coke's **Material No.**,
 Campbells' **ITM NO.**), but Tower arrives them by **barcode**. The app keeps a barcode list per
-supplier in its SQLite database and fills the Barcode column from it. An optional **Split into**
+supplier in its database and fills the Barcode column from it. An optional **Split into**
 turns a carton or cube into the single packs or cans Tower stocks (a 200X20 carton = 10 packs).
 
 Edit the list in the app, never in a file:
@@ -129,10 +132,10 @@ Edit the list in the app, never in a file:
 
 Item numbers are matched ignoring leading zeros (`1331` = `001331`), because Excel drops them.
 
-`lookups/coke_barcodes.csv` and `lookups/campbells_barcodes.csv` are the **starting lists**: the
-first time the app runs (on a new database), each is copied into the database. After that the
-database is the list that counts and the CSVs are not read again, so later edits to them have no
-effect. See [lookups/README.md](lookups/README.md).
+A new database starts with the lists in **`db/seed_barcodes.sql`** (one `INSERT` per product,
+loaded once before the app serves; it never overwrites a product edited on the Barcodes page).
+To make a fresh install start with everything scanned so far, regenerate it from a running
+database with `python -m web.seed > db/seed_barcodes.sql` and commit it.
 
 ## Web app
 
@@ -148,12 +151,16 @@ Pick the invoice type, drop one or more PDFs on the page, review each invoice ca
 checks, line table) and click **Download Tower CSV**. The button is disabled when a check FAILs.
 Uploaded PDFs are processed in memory and never saved to disk.
 
-Converted CSVs and the barcode lists are saved in a SQLite file, `data/invoices.db`. CSVs are
-listed under **Recent invoices** on the page, so they can be downloaded again after a restart;
-CSVs older than `KEEP_DAYS` (default 365) are deleted when the app starts. Barcodes are kept until
-someone deletes them. Set `DATABASE_PATH` in `.env` to move the file. **Back up `data/`** (copy
-it while the app is stopped): it holds the barcode lists you have built up. In Docker, keep
-`data/` on a volume so updates don't wipe it.
+Converted CSVs and the barcode lists are kept in the **database**. In the shop that is a
+PostgreSQL container running alongside the app (see [docker-compose.yml](docker-compose.yml)),
+given to the app as `DATABASE_URL`. Without `DATABASE_URL`, for development, the app uses a
+SQLite file (`DATABASE_PATH`, default `data/invoices.db`) with the same tables.
+
+Before the app serves its first request it **prepares the database**: it waits for it to accept
+connections, creates any missing tables and, on a new database, loads `db/seed_barcodes.sql`.
+`/healthz` reports whether the database answers (Docker's health check uses it). CSVs are listed
+under **Recent invoices** and deleted after `KEEP_DAYS` (default 365); barcodes are kept until
+someone deletes them. **Back up the database** (see the deployment guide (kept out of this copy)).
 
 > **Warning:** the web app has **no login**. Anyone who can reach the port can use it (and
 > your DeepSeek credit). Only run it on a trusted network, such as the shop LAN, and never
@@ -239,10 +246,13 @@ invoice_extractor/
   pipeline.py         convert(pdf, profile, reader) -> ConversionResult
   errors.py           NoTextError, LLMError, ValidationFailed, ...
   profiles/           supplier profiles and the PROFILES registry
-web/                  Flask app (invoice page + Barcodes page), SQLite stores, Waitress server
-lookups/              starting barcode lists, copied into the database on first run
+web/                  Flask app (invoice page + Barcodes page), database layer, Waitress server
+db/                   seed_barcodes.sql: the starting barcode lists for a new database
 tests/                pytest suite, fake fixture generator, golden CSV
-docs/                 supplier layout notes
+docs/                 supplier layout notes, Docker deploy guide
+Dockerfile            the app image (Waitress on port 5000, data in /app/data)
+docker-compose.yml    runs the published image (Compose or a Portainer stack)
+.github/workflows/    CI: tests + lint, then build and push the image to ghcr.io
 ```
 
 ## Privacy
@@ -255,5 +265,5 @@ docs/                 supplier layout notes
   fixture and the golden file, both made of invented data.
 - The web app keeps uploads in memory only; PDFs are never saved. Converted CSVs (item codes,
   descriptions, quantities and costs) and each invoice's number, date, total and file name are
-  saved in `data/invoices.db` on the PC running the app, for `KEEP_DAYS` days. `data/` and
+  saved in the shop's database, for `KEEP_DAYS` days. The local development database (`data/`) and
   `logs/` are git-ignored.

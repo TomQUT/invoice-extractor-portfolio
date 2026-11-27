@@ -5,12 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from invoice_extractor.barcode_lookup import (
-    LookupEntry,
-    apply_lookup,
-    load_barcode_lookup,
-    lookup_path,
-)
+from invoice_extractor.barcode_lookup import LookupEntry, apply_lookup
 from invoice_extractor.conversions import parse_optional_decimal, sum_decimals
 from invoice_extractor.errors import ValidationFailed
 from invoice_extractor.llm_client import InvoiceReader
@@ -37,16 +32,13 @@ def add_lookup_barcodes(
     profile: InvoiceProfile,
     lookup: Mapping[str, LookupEntry] | None = None,
 ) -> tuple[list[TowerRow], str | None]:
-    """Apply case splits and missing barcodes from the lookup.
+    """Apply case splits and missing barcodes from the barcode list (the web app's database).
 
-    The web app passes its database lookup. Without one, lookups/<profile id>_barcodes.csv is
-    read, if it exists.
+    Without a lookup nothing is filled in, and suppliers that need barcodes fail the
+    "Barcodes for Tower" check.
     """
     if lookup is None:
-        try:
-            lookup = load_barcode_lookup(lookup_path(profile.id))
-        except ValidationFailed as error:
-            return rows, str(error)
+        return rows, None
     return apply_lookup(rows, lookup), None
 
 
