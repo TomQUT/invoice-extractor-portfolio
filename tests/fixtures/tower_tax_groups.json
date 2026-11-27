@@ -1,0 +1,350 @@
+{
+  "070330600072": {
+    "tower_name": "BIC LIGHTER SMALL",
+    "tax_group": "GST"
+  },
+  "070847813903": {
+    "tower_name": "MONSTER ENERGY 500ML GREEN",
+    "tax_group": "GST"
+  },
+  "1220000060005": {
+    "tower_name": "MOTHER RED",
+    "tax_group": "GST"
+  },
+  "4005808369607": {
+    "tower_name": "NIVEA REPAIR AND PROTECTION",
+    "tax_group": "GST"
+  },
+  "4005808369836": {
+    "tower_name": "NIVEA STRAWBERRY SHINE",
+    "tax_group": "GST"
+  },
+  "4005808890576": {
+    "tower_name": "NIVEA SOFT CREME TUBE",
+    "tax_group": "GST"
+  },
+  "4005900036469": {
+    "tower_name": "NIVEA BLACK & WHITE ANTI PERSPIRANT",
+    "tax_group": "GST"
+  },
+  "4005900036490": {
+    "tower_name": "NIVEA MEN BLACK & WHITE ANTI PERSPIRANT",
+    "tax_group": "GST"
+  },
+  "4005900312020": {
+    "tower_name": "NIVEA LIP BALM",
+    "tax_group": "GST"
+  },
+  "9300607179125": {
+    "tower_name": "BAND-AID 20",
+    "tax_group": "GST"
+  },
+  "9300624005377": {
+    "tower_name": "MOUNT FRANKLIN WATER 600ML",
+    "tax_group": "GST Free"
+  },
+  "9300624008330": {
+    "tower_name": "POWERADE WALLABIES GOLD RUSH 600ML",
+    "tax_group": "GST"
+  },
+  "9300624008354": {
+    "tower_name": "POWERADE MOUNTAIN BLAST 600ML",
+    "tax_group": "GST"
+  },
+  "9300624016564": {
+    "tower_name": "KIRKS LEMON SQUASH 350ML CAN",
+    "tax_group": "GST"
+  },
+  "9300624017523": {
+    "tower_name": "MOUNT FRANKLIN SPARKLING WATER 450ML",
+    "tax_group": "GST"
+  },
+  "9300624017585": {
+    "tower_name": "LIGHTLY SPARKLING MT FRANKLIN 1.25L",
+    "tax_group": "GST"
+  },
+  "9300624022589": {
+    "tower_name": "MOUNT FRANKLING LIGHTLY SPARKLING LIME ESSENCE",
+    "tax_group": "GST"
+  },
+  "9300624364061": {
+    "tower_name": "MOUNT FRANKLIN 1.5L STILL BOTTLED WATER",
+    "tax_group": "GST Free"
+  },
+  "9300631742913": {
+    "tower_name": "NUROFEN ZAVANCE 12 TABLETS",
+    "tax_group": "GST"
+  },
+  "9300631742968": {
+    "tower_name": "NUROFEN ZAVANCE 12 CAPLETS",
+    "tax_group": "GST"
+  },
+  "9300632048922": {
+    "tower_name": "COLGATE TOTAL DENTAL FLOSS",
+    "tax_group": "GST"
+  },
+  "9300673892324": {
+    "tower_name": "PANADOL OPTIZORB PARACETAMOL 16 CAPS",
+    "tax_group": "GST"
+  },
+  "9300673893178": {
+    "tower_name": "PANADOL EXTRA WITH CAFFINE",
+    "tax_group": "GST"
+  },
+  "9300675001410": {
+    "tower_name": "COCA COLA 375ML CAN",
+    "tax_group": "GST"
+  },
+  "9300675003414": {
+    "tower_name": "FANTA ORANGE 375ML",
+    "tax_group": "GST"
+  },
+  "9300675009775": {
+    "tower_name": "DIET COCA COLA 600ML",
+    "tax_group": "GST"
+  },
+  "9300675009829": {
+    "tower_name": "COCA COLA 600ML",
+    "tax_group": "GST"
+  },
+  "9300675009867": {
+    "tower_name": "SPRITE 600ML",
+    "tax_group": "GST"
+  },
+  "9300675011419": {
+    "tower_name": "COCA COLA DIET 375ML CAN",
+    "tax_group": "GST"
+  },
+  "9300675013406": {
+    "tower_name": "COCA COLA 390ML BOTTLE",
+    "tax_group": "GST"
+  },
+  "9300675016902": {
+    "tower_name": "PUMP PURE WATER 750ML",
+    "tax_group": "GST Free"
+  },
+  "9300675024051": {
+    "tower_name": "POWERADE LEMON LIME 600ML",
+    "tax_group": "GST"
+  },
+  "9300675035965": {
+    "tower_name": "POWERADE BLACKCURRANT 600ML",
+    "tax_group": "GST"
+  },
+  "9300675046190": {
+    "tower_name": "PUMP LIME RUSH",
+    "tax_group": "GST"
+  },
+  "9300675046213": {
+    "tower_name": "PUMP BERRY STORM 750ML",
+    "tax_group": "GST"
+  },
+  "9300675046701": {
+    "tower_name": "powerade zero 600ml",
+    "tax_group": "GST"
+  },
+  "9300675077644": {
+    "tower_name": "Glaceau Smart Water Antioxidant mixed berry flavour",
+    "tax_group": "GST"
+  },
+  "9300675079433": {
+    "tower_name": "COKE 390ML NO SUGAR",
+    "tax_group": "GST"
+  },
+  "9300675079464": {
+    "tower_name": "COKE NO SUGAR (THE NEW ZERO) 600ML",
+    "tax_group": "GST"
+  },
+  "9300675079655": {
+    "tower_name": "no sugar coke 375ml",
+    "tax_group": "GST"
+  },
+  "9300675082822": {
+    "tower_name": "FUZE TEA LEMON BLACK",
+    "tax_group": "GST"
+  },
+  "9300675085458": {
+    "tower_name": "COKE NO SUGAR VANILLA 600ML",
+    "tax_group": "GST"
+  },
+  "9300675087117": {
+    "tower_name": "SPRITE NO SUGAR 600ML",
+    "tax_group": "GST"
+  },
+  "9300675095099": {
+    "tower_name": "PUMP WATERMELON",
+    "tax_group": "GST"
+  },
+  "9300675095365": {
+    "tower_name": "POWERADE ACTIVE WATER 600ML LEMON+LIME",
+    "tax_group": "GST"
+  },
+  "9310052310387": {
+    "tower_name": "CHEESE CRACKERS",
+    "tax_group": "GST"
+  },
+  "9310052310394": {
+    "tower_name": "CHEESE & CRACKER EXTRA TASTY",
+    "tax_group": "GST"
+  },
+  "9310053104251": {
+    "tower_name": "MAINLAND LUNCH ON THE GO CARAMELISED ONION RELISH",
+    "tax_group": "GST"
+  },
+  "9310053105494": {
+    "tower_name": "MAINLAND LUNCH ON THE GO BALSAMIC BEETROOT",
+    "tax_group": "GST"
+  },
+  "9310053105753": {
+    "tower_name": "MAINLAND CHEESE ARTISAN CRACKERS TASTY",
+    "tax_group": "GST"
+  },
+  "9310053105760": {
+    "tower_name": "CHEESE & ARTISAN CRACKERS EXTRA TASTY",
+    "tax_group": "GST"
+  },
+  "9310053106682": {
+    "tower_name": "MAINLAND LAVOSH ROSEMARY & ROCK SALT",
+    "tax_group": "GST"
+  },
+  "9310072000282": {
+    "tower_name": "ARNOTTS TIM TAM 200G",
+    "tax_group": "GST"
+  },
+  "9310072001210": {
+    "tower_name": "Tim Tam Chewy Caramel 175g",
+    "tax_group": "GST"
+  },
+  "9310072013855": {
+    "tower_name": "TIM TAM DOUBLE COAT 200G",
+    "tax_group": "GST"
+  },
+  "9310232954523": {
+    "tower_name": "VITASOY OAT MILK 1L",
+    "tax_group": "GST Free"
+  },
+  "9310704929516": {
+    "tower_name": "BOND STREET CLASSIC REGULAR G",
+    "tax_group": "GST"
+  },
+  "9310797301152": {
+    "tower_name": "benson and hedges bold red 20s",
+    "tax_group": "GST"
+  },
+  "9310797301176": {
+    "tower_name": "benson and hedges pearl",
+    "tax_group": "GST"
+  },
+  "9310797301190": {
+    "tower_name": "benson and hedges classic 20s",
+    "tax_group": "GST"
+  },
+  "9310797301299": {
+    "tower_name": "winfield original classic 20s",
+    "tax_group": "GST"
+  },
+  "9310797301312": {
+    "tower_name": "winfield original sun 20s",
+    "tax_group": "GST"
+  },
+  "9310881915234": {
+    "tower_name": "LIFE SAVERS MIXED SHERBERT FIZZ STIX",
+    "tax_group": "GST"
+  },
+  "9311594019813": {
+    "tower_name": "PRIMO SALAMI SNACKERS",
+    "tax_group": "GST"
+  },
+  "9311594019820": {
+    "tower_name": "PRIMO STACKERS LEG HAM",
+    "tax_group": "GST"
+  },
+  "9311594019844": {
+    "tower_name": "PRIMO STACKERS CHICKEN CHEESE",
+    "tax_group": "GST"
+  },
+  "9311594022196": {
+    "tower_name": "primo stacker ham protein",
+    "tax_group": "GST"
+  },
+  "9312828005701": {
+    "tower_name": "SPIRAX A5 NOTEBOOK 200PAGES",
+    "tax_group": "GST"
+  },
+  "9313820016108": {
+    "tower_name": "PEPSI MAX CAN 375ML",
+    "tax_group": "GST"
+  },
+  "9319133333826": {
+    "tower_name": "CARMAN'S OAT-SLICE CRANBERRY & BLUEBERRY",
+    "tax_group": "GST"
+  },
+  "9327329016583": {
+    "tower_name": "parker and simpson original (blue)",
+    "tax_group": "GST"
+  },
+  "9327329016590": {
+    "tower_name": "parker and simpson regular (gold)",
+    "tax_group": "GST"
+  },
+  "9327329016620": {
+    "tower_name": "P&S CLASSIC ORIGINAL",
+    "tax_group": "GST"
+  },
+  "9327329016651": {
+    "tower_name": "LAMBERT AND BUTLER ORIGNIAL (BLUE) 20S",
+    "tax_group": "GST"
+  },
+  "9327329016668": {
+    "tower_name": "LAMBERT AND BUTLER REGULAR (GOLD)",
+    "tax_group": "GST"
+  },
+  "9334714000096": {
+    "tower_name": "COBS NATURAL POPCORN SEA SALT 80G",
+    "tax_group": "GST"
+  },
+  "9341650001704": {
+    "tower_name": "VITASOY SOY MILK ORIGINAL",
+    "tax_group": "GST Free"
+  },
+  "9342866000482": {
+    "tower_name": "monster",
+    "tax_group": "GST"
+  },
+  "9342866000635": {
+    "tower_name": "MONSTER JUICE 500ML",
+    "tax_group": "GST"
+  },
+  "9342866001168": {
+    "tower_name": "MONSTER ENERGY ZERO SUGAR 500ML",
+    "tax_group": "GST"
+  },
+  "93544351": {
+    "tower_name": "OBELA HOMMUS W CRACKERS",
+    "tax_group": "GST"
+  },
+  "93544375": {
+    "tower_name": "OBELA HOMMUS ROASTED CAPSICUM",
+    "tax_group": "GST"
+  },
+  "93711562": {
+    "tower_name": "NUROFEN TABLETS 12",
+    "tax_group": "GST"
+  },
+  "94005417": {
+    "tower_name": "whiitakers creamy milk",
+    "tax_group": "GST"
+  },
+  "94314205": {
+    "tower_name": "COCONUT SLAB WHITTAKERS 50G",
+    "tax_group": "GST"
+  },
+  "94314212": {
+    "tower_name": "PEANUT SLAB WHITTAKERS 50G",
+    "tax_group": "GST"
+  },
+  "94314243": {
+    "tower_name": "ALMOND WHITTAKERS",
+    "tax_group": "GST"
+  }
+}
