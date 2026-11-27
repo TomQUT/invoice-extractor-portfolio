@@ -227,11 +227,20 @@ for it to `web/static/suppliers/` and `SUPPLIER_LOGOS` in `web/app.py` if you li
 ## Development
 
 ```bash
+python -m playwright install chromium   # once, for the browser tests
 pytest                 # offline; DeepSeek is mocked
 ruff check .
 black --check .
 python tests/make_fixture.py   # regenerate the fake fixture PDF
 ```
+
+The suite covers, besides unit tests: the 19 anonymised real invoices in `tests/fixtures/real/`
+(each must convert with no blocks or missing barcodes, Tower's total must land exactly on the
+printed total, and the CSV must match `tests/golden/real/`), the starting barcode list, the
+database setup, and browser tests (Playwright) of the Barcodes page and the invoice cards' scan
+boxes. GitHub Actions runs it all twice, on SQLite and on PostgreSQL, before building the image.
+After an intentional change to the CSV output, run `python tests/make_real_goldens.py` and
+review the diff.
 
 Project layout:
 

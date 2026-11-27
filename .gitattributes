@@ -1,3 +1,4 @@
 # The golden CSV is compared byte-for-byte (CRLF line endings). Never let git rewrite it.
 tests/golden/*.csv -text
+tests/golden/real/*.csv -text
 *.pdf binary

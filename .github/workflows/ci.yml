@@ -46,19 +46,24 @@ jobs:
       - name: Install
         run: pip install -r requirements-dev.txt
 
+      - name: Browser for the page tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Ruff
         run: ruff check .
 
       - name: Black
         run: black --check .
 
+      # Unit tests, the 19 anonymised real invoices (exact Tower totals, golden CSVs),
+      # the starting barcode list, and browser tests of the Barcodes page and invoice cards.
       - name: Tests (SQLite)
-        run: pytest -q
+        run: pytest -q -rs
 
       - name: Tests (PostgreSQL, as in the shop)
         env:
           TEST_DATABASE_URL: postgresql+psycopg://invoice:ci@localhost:5432/invoices_test
-        run: pytest -q
+        run: pytest -q -rs
 
   image:
     name: Build and push Docker image

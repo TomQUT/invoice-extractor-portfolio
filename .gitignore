@@ -23,3 +23,4 @@ __pycache__/
 # --- Local development database and server logs ---
 data/
 logs/
+!tests/golden/real/*.csv
