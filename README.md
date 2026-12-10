@@ -234,9 +234,10 @@ black --check .
 python tests/make_fixture.py   # regenerate the fake fixture PDF
 ```
 
-The suite covers, besides unit tests: the 19 anonymised real invoices in `tests/fixtures/real/`
-(each must convert with no blocks or missing barcodes, Tower's total must land exactly on the
-printed total, and the CSV must match `tests/golden/real/`), the starting barcode list, the
+The suite covers, besides unit tests: 19 anonymised real invoices (each must convert with no
+blocks or missing barcodes, Tower's total must land exactly on the printed total, and the CSV
+must match its golden file; `tests/test_real_invoices.py`). Those invoices carry real supplier
+prices, so they are kept out of this public copy and their tests are skipped here. Also: the starting barcode list, the
 database setup, and browser tests (Playwright) of the Barcodes page and the invoice cards' scan
 boxes. GitHub Actions runs it all twice, on SQLite and on PostgreSQL, before building the image.
 After an intentional change to the CSV output, run `python tests/make_real_goldens.py` and
@@ -270,8 +271,9 @@ docker-compose.yml    runs the published image (Compose or a Portainer stack)
   supplier and customer names, addresses and prices. Coca-Cola and Campbell's invoices are
   processed locally.
 - Real invoices, CSVs, spreadsheets and `.env` are git-ignored (`*.pdf`, `*.csv`, `*.xlsx`,
-  `.env`). The only PDF and CSV in the repo are the **fake** test
-  fixture and the golden file, both made of invented data.
+  `.env`). The only PDF and CSVs in this copy are the **fake** test
+  fixture and its golden file, made of invented data. The real invoices used in testing are not
+  included.
 - The web app keeps uploads in memory only; PDFs are never saved. Converted CSVs (item codes,
   descriptions, quantities and costs) and each invoice's number, date, total and file name are
   saved in the shop's database, for `KEEP_DAYS` days. The local development database (`data/`) and

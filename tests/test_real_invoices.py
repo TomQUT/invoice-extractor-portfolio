@@ -5,7 +5,8 @@ Campbell's invoice through the whole pipeline with the starting barcode lists, m
 blocks the CSV, that no product is missing a barcode, that Tower's own sum (quantity x
 "Cost Price" + "Freight") lands exactly on the printed total. Whether Tower's Tax Groups follow
 the invoices is checked by test_tower_tax_groups_match_the_invoices (marked "tower").
-See tests/fixtures/real/README.md.
+The real invoices themselves (tests/fixtures/real/ and tests/golden/real/) are kept out of this
+public copy, so every test here is skipped when they are absent.
 """
 
 from __future__ import annotations
@@ -31,6 +32,10 @@ GOLDEN_DIR = TESTS_DIR / "golden" / "real"
 REAL_CASES = sorted(REAL_DIR.glob("*.txt"))
 MINIMUM_CASES = {"coke": 10, "campbells": 9}
 CENT = Decimal("0.01")
+
+pytestmark = pytest.mark.skipif(
+    not REAL_CASES, reason="the real invoices are kept out of this public copy"
+)
 
 # CSV column positions (0-based), as mapped in the Tower template.
 QUANTITY, COST_PRICE, BARCODE, FREIGHT, TOTAL_GST, TOTAL_INC_GST = 4, 5, 7, 9, 10, 11

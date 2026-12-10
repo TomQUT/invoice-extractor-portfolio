@@ -55,7 +55,7 @@ jobs:
       - name: Black
         run: black --check .
 
-      # Unit tests, the 19 anonymised real invoices (exact Tower totals, golden CSVs),
+      # Unit tests, the real-invoice checks (skipped in this copy: the invoices are not included),
       # the starting barcode list, and browser tests of the Barcodes page and invoice cards.
       - name: Tests (SQLite)
         run: pytest -q -rs
